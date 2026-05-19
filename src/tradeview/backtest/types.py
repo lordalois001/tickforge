@@ -48,6 +48,7 @@ class OrderType(StrEnum):
 
 class OrderStatus(StrEnum):
     PENDING = "pending"
+    INACTIVE = "inactive"  # bracket children before the parent fills
     FILLED = "filled"
     CANCELLED = "cancelled"
     REJECTED = "rejected"

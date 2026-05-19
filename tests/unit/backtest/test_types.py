@@ -35,6 +35,7 @@ def test_order_side_buy_and_sell() -> None:
 def test_order_status_lifecycle_values() -> None:
     assert {s.value for s in OrderStatus} == {
         "pending",
+        "inactive",
         "filled",
         "cancelled",
         "rejected",
