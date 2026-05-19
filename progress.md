@@ -61,6 +61,7 @@ ProjectX (1c) und MT5 (1d) bleiben nach Phase 2 — Live-Schreibpfad ohne Strate
 ## 🐛 Bekannte Probleme
 
 - **Branch-Protection nicht aktiv (GitHub Free, privates Repo). Disziplin-basiert.** Direkter Commit/Push auf `main` ist per CLAUDE.md verboten, aber technisch nicht gesperrt. Ein lokaler `pre-push`-Hook (`.git/hooks/pre-push`, nicht versioniert) blockt versehentliche Direkt-Pushes. Beim nächsten Session-Start als Reminder lesen.
+- **Infinite Leverage als Phase-2-Vereinfachung im Backtest.** Es gibt aktuell keine Margin- oder Position-Limits, der Backtester nimmt jeden Order an. Eine echte `RiskEngine` (Margin, Reg-T, Daily-Loss-Limit, Max-Position-Size) kommt in **Phase 7** vor Live-Trading. Bis dahin: Strategien die in der Realität geblockt würden, laufen im Backtest trotzdem durch — Performance-Zahlen sind nur unter Annahme "Konto immer ausreichend kapitalisiert" gültig.
 
 ## 📝 Notizen für mich selbst
 

@@ -102,6 +102,13 @@ Dukascopy hat **keine Aggressor-Side** → `buy_volume`/`sell_volume` bleiben in
 - Output via **structlog** (menschen-lesbar im TTY, JSON wenn gepiped/redirected).
 - **Idempotent wo möglich.** Wenn eine Operation nicht idempotent sein kann, explizit `--force` verlangen.
 
+### Backtest / Broker
+
+- **Netting only.** Long und Short auf demselben Symbol netten sich aus. Es gibt keine parallelen Long- und Short-Buchungen pro Symbol. Hedging-Accounts sind ein eigenes Konzept, nicht für Phase 2.
+- **Equity-Buchung in genau einem Weg**: realized P&L wandert beim Trade-Close in `cash`, danach gilt `equity = cash + unrealized`. **Niemals** zusätzlich `sum(realized)` aufaddieren — das ist die häufigste Backtest-Bug-Quelle (Doppelzählung). Property-Test guard erforderlich.
+- **Phase-2-Vereinfachung: infinite Leverage.** Keine Margin-Checks. Eine echte `RiskEngine` mit Margin / Reg-T / Daily-Loss-Limits landet in **Phase 7** vor jedem Live-Trading.
+- Vollständige Backtest-Semantik (Order-Matching, Bracket-OCO, Gap-Through, Konflikte): siehe `docs/backtest-semantics.md`. Diese Datei ist Single Source of Truth — Code-Änderungen, die Semantik berühren, müssen sie aktualisieren.
+
 ## Code-Conventions
 
 ### Python
