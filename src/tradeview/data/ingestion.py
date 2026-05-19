@@ -37,9 +37,9 @@ from itertools import pairwise
 import asyncpg
 import polars as pl
 
-from tradeview.config import get_settings
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
 from tradeview.data.sources.base import DataSource
+from tradeview.data.storage._pool import create_pool
 from tradeview.exceptions import IngestionError, SymbolNotFoundError
 from tradeview.logging import get_logger
 
@@ -104,7 +104,6 @@ class IngestionPipeline:
         symbol isn't registered yet, `IngestionError` on DB or pipeline
         failures.
         """
-        dsn = get_settings().database.dsn
         stats = IngestionStats()
         log = _log.bind(symbol=symbol, source=source.name)
         log.info(
@@ -112,7 +111,8 @@ class IngestionPipeline:
         )
 
         try:
-            pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=2)
+            # numeric_as_float=False so COPY's binary path keeps working.
+            pool = await create_pool(min_size=1, max_size=2, numeric_as_float=False)
         except Exception as exc:
             raise IngestionError(f"could not connect to database: {exc}") from exc
 
