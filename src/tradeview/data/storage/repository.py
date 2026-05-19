@@ -31,7 +31,7 @@ import asyncpg
 import polars as pl
 
 from tradeview.data.storage._pool import create_pool
-from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
+from tradeview.data.types import BAR_SCHEMA, AssetClass, Bar, SymbolInfo, Timeframe
 from tradeview.exceptions import SymbolNotFoundError
 from tradeview.logging import get_logger
 
@@ -78,6 +78,28 @@ class BarRepository:
         if row is None:
             raise SymbolNotFoundError(symbol)
         return int(row["id"])
+
+    async def symbol_info(self, symbol: str) -> SymbolInfo:
+        """Return canonical symbol metadata (`SymbolInfo`).
+
+        Raises `SymbolNotFoundError` if the symbol isn't registered.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT symbol, asset_class, tick_size, tick_value, currency, description "
+                "FROM symbols WHERE symbol = $1",
+                symbol,
+            )
+        if row is None:
+            raise SymbolNotFoundError(symbol)
+        return SymbolInfo(
+            symbol=row["symbol"],
+            asset_class=AssetClass(row["asset_class"]),
+            tick_size=float(row["tick_size"]),
+            tick_value=float(row["tick_value"]),
+            currency=row["currency"],
+            description=row["description"],
+        )
 
     async def get_bars(
         self,
