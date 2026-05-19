@@ -35,7 +35,12 @@ def test_database_url_is_asyncpg_flavoured() -> None:
     assert db.dsn == "postgresql://alice:s3cret@db.example.com:5555/mydb"
 
 
-def test_database_defaults_match_docker_compose_example() -> None:
+def test_database_defaults_match_docker_compose_example(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # CI / shell may have DB_* set — clear them so we observe the in-code defaults.
+    for name in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
     db = DatabaseSettings(_env_file=None)  # type: ignore[call-arg]
     assert db.host == "localhost"
     assert db.port == 5432
