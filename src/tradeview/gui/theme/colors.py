@@ -3,6 +3,7 @@
 Single source of truth. Never use raw hex codes in widgets — always import
 from here.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

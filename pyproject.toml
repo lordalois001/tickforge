@@ -111,6 +111,7 @@ select = [
 ignore = [
     "PLR0913",  # too many arguments
     "PLR2004",  # magic numbers (too noisy for trading code)
+    "RUF009",   # function-call in dataclass defaults — safe for our frozen=True dataclasses
 ]
 
 [tool.ruff.lint.per-file-ignores]

@@ -12,12 +12,14 @@ fits what your detector measures.
 
 Files starting with underscore are ignored by the detector discovery.
 """
+
 from __future__ import annotations
 
 from enum import Enum
+from typing import ClassVar
 
+from tradeview.optimization.params import FloatParam, IntParam
 from tradeview.strategy import RegimeDetector, StrategyContext
-from tradeview.optimization.params import IntParam, FloatParam
 
 
 class MyRegime(Enum):
@@ -27,6 +29,7 @@ class MyRegime(Enum):
     reuse another detector's vocabulary unless you genuinely classify the
     same thing.
     """
+
     BULLISH = "bullish"
     BEARISH = "bearish"
     NEUTRAL = "neutral"
@@ -49,10 +52,10 @@ class MyDetector(RegimeDetector):
     # ─── Optional: default colors per regime ────────────────────────
     # Used to color chart background and timeline in replay/live.
     # User can override per-Configuration if they want.
-    regime_colors = {
-        MyRegime.BULLISH: "#26A69A",   # teal (matches theme)
-        MyRegime.BEARISH: "#EF5350",   # red
-        MyRegime.NEUTRAL: "#8B97A8",   # neutral gray
+    regime_colors: ClassVar[dict[MyRegime, str]] = {
+        MyRegime.BULLISH: "#26A69A",  # teal (matches theme)
+        MyRegime.BEARISH: "#EF5350",  # red
+        MyRegime.NEUTRAL: "#8B97A8",  # neutral gray
     }
 
     # ─── Parameters (optimizable) ───────────────────────────────────

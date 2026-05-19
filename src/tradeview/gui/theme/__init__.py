@@ -9,6 +9,7 @@ Usage:
     app.setStyleSheet(build_stylesheet())
     apply_pyqtgraph_theme()
 """
+
 from .colors import colors
 from .pyqtgraph_theme import (
     CANDLE_BEAR_BODY,

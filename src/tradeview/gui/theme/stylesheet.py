@@ -4,11 +4,13 @@ Usage:
     from tradeview.gui.theme import build_stylesheet
     app.setStyleSheet(build_stylesheet())
 """
+
 from __future__ import annotations
 
 from .colors import colors as c
+from .spacing import radii as r
+from .spacing import spacing as s
 from .typography import fonts as f
-from .spacing import spacing as s, radii as r
 
 
 def build_stylesheet() -> str:
