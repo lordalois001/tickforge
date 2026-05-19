@@ -3,6 +3,7 @@
 pyqtgraph doesn't pick up Qt stylesheets — it needs explicit configuration.
 This module applies our theme to pyqtgraph globally.
 """
+
 from __future__ import annotations
 
 import pyqtgraph as pg
@@ -38,10 +39,10 @@ CANDLE_BEAR_WICK = c.bearish
 
 # Indicator color palette (rotate through these for multiple indicators)
 INDICATOR_PALETTE = [
-    c.accent_primary,   # main accent
-    "#FFD54F",          # yellow
-    "#BA68C8",          # purple
-    "#FF8A65",          # coral
-    "#A5D6A7",          # light green
-    "#90A4AE",          # blue gray
+    c.accent_primary,  # main accent
+    "#FFD54F",  # yellow
+    "#BA68C8",  # purple
+    "#FF8A65",  # coral
+    "#A5D6A7",  # light green
+    "#90A4AE",  # blue gray
 ]

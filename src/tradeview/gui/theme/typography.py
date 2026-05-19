@@ -1,4 +1,5 @@
 """Theme typography tokens."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

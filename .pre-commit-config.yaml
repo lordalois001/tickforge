@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.6.4
+    rev: v0.15.13
     hooks:
       - id: ruff
         args: [--fix, --exit-non-zero-on-fix]
@@ -27,7 +27,9 @@ repos:
       - id: mypy
         additional_dependencies:
           - pydantic>=2.8
+          - pydantic-settings>=2.4
           - types-python-dateutil
+          - sqlalchemy>=2.0
         args: [--config-file=pyproject.toml]
         files: ^src/
         # GUI-Module ausnehmen, mypy mit PySide6 ist mühsam
