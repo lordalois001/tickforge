@@ -107,9 +107,11 @@ Beispiele:
 
 ### Verboten
 
+- **Direkter Commit auf `main` — absolutes Verbot.** Auch bei Mini-Fixes. Immer Feature-Branch + PR, ohne Ausnahme.
+- **Direkter `git push` auf `main` — absolutes Verbot.** Repository ist GitHub-Free + privat, also gibt es keine technische Branch-Protection — die Regel ist disziplin-basiert. Ein lokaler `pre-push`-Hook (in `.git/hooks/pre-push`, nicht versioniert) blockt direkt-pushes; nicht umgehen.
+- **Nach jedem PR-Merge auf GitHub: `git checkout main && git pull` bevor ein neuer Branch geöffnet wird.** Sonst arbeitest du auf einem veralteten `main`-Stand und mergst alte Commits zurück.
 - `git push --force` auf `main`.
 - `git commit --no-verify` (Pre-commit Hooks umgehen).
-- Direkte Commits auf `main`.
 - API-Keys/Secrets committen. `.env` ist in `.gitignore`.
 
 ## Testing
