@@ -14,8 +14,8 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + Phase 1a ✅ + Phase 1b ✅ — Daten-Layer steht. Bereit für **Phase 1c** (ProjectX-Source) oder **Phase 1e** (BarRepository + Caching, je nach Priorisierung).
-**Branch:** `feature/p1-prep` (enthält jetzt die Architektur-Invarianten in CLAUDE.md UND Phase 1b — wird in einem Stück gemergt)
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ — Read-Pfad steht, gesamter Daten-Layer ist nutzbar. Nächster Schritt: **Phase 2** (Backtest-Engine) oder **Phase 1c** (ProjectX-Source, wenn Live-Trading vor Backtest priorisiert wird — eher nach Phase 2).
+**Branch:** `feature/p1e-repository-barbuilder` — wird gleich gemergt
 **Issue:** —
 
 ---
@@ -42,13 +42,16 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🔜 Direkt als Nächstes
 
-1. **PR `feature/p1-prep` öffnen** — bringt Architektur-Invarianten + ganzes Phase 1b auf main. CI-Pass abwarten, dann squash-mergen.
-2. Lokal `git checkout main && git pull` (per CLAUDE.md Disziplin-Regel).
-3. **Phase 1c — ProjectX Source** (Roadmap Zeile 37–41): `project-x-py` integrieren, historische Daten via REST, Live-Ticks via WebSocket, Symbol-Mapping ProjectX↔canonical.
+**Phase 2 — Backtest-Engine** (Roadmap Zeile 52–60). Mit `BarRepository.get_bars(Timeframe.S1, …)` + `BarBuilder` haben wir den Read-Pfad und die Live-formende-Bar-Logik beieinander; der Backtester kann jetzt:
 
-Alternativ Phase 1e (BarRepository + BarBuilder für live-formende Bars) wenn wir zuerst die Read-Seite fertig machen wollen.
+1. 1s-Bars aus `bars_1s` streamen (event-loop iteriert über `BarRepository.get_bars` chunkweise oder cursor-basiert)
+2. Pro Timeframe einen `BarBuilder.push_bar`-Konsumenten halten — der Backtester sieht so dieselbe Live-Logik wie der Live-Pfad
+3. Order-Matching gegen die 1s-OHLC, Slippage/Commission, Event-Log
+4. Equity-Curve + Metriken (Sharpe, MaxDD, etc.)
 
-Vorschlag-Branch für Phase 1c: `feature/p1c-projectx-source`.
+Vorschlag-Branch: `feature/p2-backtest-engine`.
+
+ProjectX (1c) und MT5 (1d) bleiben nach Phase 2 — Live-Schreibpfad ohne Strategie ist verfrüht.
 
 ## ❓ Offene Fragen / Entscheidungen
 
@@ -66,6 +69,8 @@ Vorschlag-Branch für Phase 1c: `feature/p1c-projectx-source`.
 - TimescaleDB CAGG-Materialisierung überlebt `TRUNCATE bars_1s` — Integration-Tests müssen daher per-Test ein eindeutiges Time-Window benutzen.
 - `pl.Float64` vs `pl.Float64()`: in Schemas immer Instanzen (mit `()`) verwenden, sonst pulled mypy `type[Float64]` raus.
 - `INSERT ... ON CONFLICT DO UPDATE` zählt im Postgres-Command-Tag mit "INSERT 0 N" als inserted, nicht als skipped. Wenn man inserted vs. updated unterscheiden muss, braucht's ein `xmax = 0` Check pro Zeile.
+- asyncpg `numeric → float` Codec ist Text-only und schließt das binäre `COPY`-Encoding aus. Lösung: `create_pool(numeric_as_float=False)` für Write-Pools (Ingestion), Default `True` für Read-Pools (Repository).
+- BarBuilder VWAP-Equivalence (Tick-Pfad vs 1s-Bar-Pfad) funktioniert nur, weil `vwap_1s · volume_1s = Σ(price · vol)` pro Sekunde — sum of (vwap*volume) über Sekunden = Σ über Ticks. Bei den buy/sell_volume-Splits dieselbe Logik. Test-Pflicht für jede weitere Roll-up-Logik.
 
 ---
 
@@ -76,3 +81,4 @@ Vorschlag-Branch für Phase 1c: `feature/p1c-projectx-source`.
 | 2026-05-19 | 0 + 1a | Repo gebootstrapt, Settings + Alembic + 5 Migrations + Integration-Tests, PR #1 grün gemergt |
 | 2026-05-19 | 1-prep | CLAUDE.md mit Architektur-Invarianten verdichtet (Datentypen, Symbol-Naming, Volumen-Semantik, Tick-Aggregation, Dukascopy-Schema, Testing- + CLI-Konventionen). Disziplin-Regeln gegen Direkt-Push auf main. |
 | 2026-05-19 | 1b | Domain-Types + DataSource Protocol + TickAggregator (batch + incremental) + DukascopyParquetSource + CSVSource + Ingestion-Pipeline + CLI. 122 Tests grün, mypy/ruff sauber. |
+| 2026-05-19 | 1e | BarRepository (get_bars / latest_bar / tail / gap_check) + shared asyncpg pool helper (NUMERIC→float Codec) + BarBuilder (push_tick + push_bar + warmup) mit pflichtigem Equivalence-Test. `tradeview bars head` CLI. 163 Tests grün. |
