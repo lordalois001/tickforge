@@ -14,8 +14,8 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ — Read-Pfad steht, gesamter Daten-Layer ist nutzbar. Nächster Schritt: **Phase 2** (Backtest-Engine) oder **Phase 1c** (ProjectX-Source, wenn Live-Trading vor Backtest priorisiert wird — eher nach Phase 2).
-**Branch:** `feature/p1e-repository-barbuilder` — wird gleich gemergt
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ — Backtest-Engine fertig, im Review.
+**Branch:** `feature/p2-backtest-engine` — PR offen, wartet auf Review
 **Issue:** —
 
 ---
@@ -38,20 +38,23 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🚧 Mitten drin
 
-— nichts.
+PR #5 (Phase 2) wartet auf Review.
 
 ## 🔜 Direkt als Nächstes
 
-**Phase 2 — Backtest-Engine** (Roadmap Zeile 52–60). Mit `BarRepository.get_bars(Timeframe.S1, …)` + `BarBuilder` haben wir den Read-Pfad und die Live-formende-Bar-Logik beieinander; der Backtester kann jetzt:
+Nach Merge von PR #5: **Phase 3 — Strategy API + Indikatoren** (Roadmap Zeile 62–70).
 
-1. 1s-Bars aus `bars_1s` streamen (event-loop iteriert über `BarRepository.get_bars` chunkweise oder cursor-basiert)
-2. Pro Timeframe einen `BarBuilder.push_bar`-Konsumenten halten — der Backtester sieht so dieselbe Live-Logik wie der Live-Pfad
-3. Order-Matching gegen die 1s-OHLC, Slippage/Commission, Event-Log
-4. Equity-Curve + Metriken (Sharpe, MaxDD, etc.)
+1. `Param`-Klassen (`IntParam`, `FloatParam`, `CategoricalParam`) für Strategy-Parameter-Deklaration
+2. `Strategy.parameters()` Introspektion
+3. `Indicator` Base-Class — inkrementell aktualisierbar
+4. SMA, EMA, WMA — die mathematisch trivialen zuerst
+5. RSI, MACD, Bollinger Bands
+6. ATR, Stochastic
+7. Numba-Hot-Paths wo Loops nötig sind
 
-Vorschlag-Branch: `feature/p2-backtest-engine`.
+Volle `on_tick`-Strategie-API kommt mit hier dazu (Phase 2 ist on_bar-only).
 
-ProjectX (1c) und MT5 (1d) bleiben nach Phase 2 — Live-Schreibpfad ohne Strategie ist verfrüht.
+Vorschlag-Branch: `feature/p3-strategy-api-indicators`.
 
 ## ❓ Offene Fragen / Entscheidungen
 
@@ -72,6 +75,11 @@ ProjectX (1c) und MT5 (1d) bleiben nach Phase 2 — Live-Schreibpfad ohne Strate
 - `INSERT ... ON CONFLICT DO UPDATE` zählt im Postgres-Command-Tag mit "INSERT 0 N" als inserted, nicht als skipped. Wenn man inserted vs. updated unterscheiden muss, braucht's ein `xmax = 0` Check pro Zeile.
 - asyncpg `numeric → float` Codec ist Text-only und schließt das binäre `COPY`-Encoding aus. Lösung: `create_pool(numeric_as_float=False)` für Write-Pools (Ingestion), Default `True` für Read-Pools (Repository).
 - BarBuilder VWAP-Equivalence (Tick-Pfad vs 1s-Bar-Pfad) funktioniert nur, weil `vwap_1s · volume_1s = Σ(price · vol)` pro Sekunde — sum of (vwap*volume) über Sekunden = Σ über Ticks. Bei den buy/sell_volume-Splits dieselbe Logik. Test-Pflicht für jede weitere Roll-up-Logik.
+- Backtest equity-Doppelzählung ist der häufigste Bug. Genau eine Disziplin: realized → cash, equity = cash + unrealized. Property-Tests auf Broker-Ebene UND Engine-Ebene fangen Drift. Niemals `sum(realized)` zusätzlich aufaddieren.
+- `OrderStatus.INACTIVE` für Bracket-Children vor Parent-Fill — sonst sehen sie aus wie pending und der Matcher feuert sie zu früh.
+- Same-bar SL+TP-Konflikt im Bracket: Engine sortiert Fills nach `(STOP, STOP_LIMIT, MARKET, LIMIT)` Priorität und prüft `order.status is PENDING` vor jedem `apply_fill`. SL fillt zuerst, OCO cancelt TP, TPs raw-fill wird skipped. So bleibt match_orders pure (kein OCO-Wissen) und die Konflikt-Auflösung lebt im Engine.
+- Trade entry-Preis für partial closes nach grown position: Synth-Fill mit `avg_entry_price` statt original fill.price. Sonst driftet Trade.gross_pnl von cash-side realized.
+- Latency-Invariante: Order in `on_bar` hat `time = ctx.now = closed_bar.time + tf.seconds`. Eligibility-Filter `o.time <= s1_bar.time` schließt sie aus der laufenden 1s-Bar aus → frühestens nächster Bar.
 
 ---
 
@@ -83,3 +91,4 @@ ProjectX (1c) und MT5 (1d) bleiben nach Phase 2 — Live-Schreibpfad ohne Strate
 | 2026-05-19 | 1-prep | CLAUDE.md mit Architektur-Invarianten verdichtet (Datentypen, Symbol-Naming, Volumen-Semantik, Tick-Aggregation, Dukascopy-Schema, Testing- + CLI-Konventionen). Disziplin-Regeln gegen Direkt-Push auf main. |
 | 2026-05-19 | 1b | Domain-Types + DataSource Protocol + TickAggregator (batch + incremental) + DukascopyParquetSource + CSVSource + Ingestion-Pipeline + CLI. 122 Tests grün, mypy/ruff sauber. |
 | 2026-05-19 | 1e | BarRepository (get_bars / latest_bar / tail / gap_check) + shared asyncpg pool helper (NUMERIC→float Codec) + BarBuilder (push_tick + push_bar + warmup) mit pflichtigem Equivalence-Test. `tradeview bars head` CLI. 163 Tests grün. |
+| 2026-05-19/20 | 2 | Backtest-Engine vollständig: docs/backtest-semantics.md als Single Source of Truth + Order-Types + Slippage/Commission + Matching mit Hypothesis-Property + EventLog (JSONL+Parquet) + SimulatedBroker mit equity-Disziplin + Metrics + Strategy ABC + BacktestContext + BacktestEngine + 10 Snapshot-Szenarien + Look-ahead-Detektor + Determinismus & Property-Tests. 340 Tests grün. |
