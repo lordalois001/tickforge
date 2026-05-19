@@ -1,0 +1,28 @@
+{
+  "name": "Trend or Range (ADX)",
+  "description": "Trend-Following bei klarem Trend (ADX > 25), Mean-Reversion im Range.",
+  "detector": {
+    "class": "AdxRegimeDetector",
+    "params": {
+      "threshold": 25,
+      "period": 14,
+      "timeframe": "15m"
+    }
+  },
+  "assignments": {
+    "TREND_UP": {
+      "strategy": "TrendFollowing",
+      "params": {"fast": 10, "slow": 30, "direction": "long_only"}
+    },
+    "TREND_DOWN": {
+      "strategy": "TrendFollowing",
+      "params": {"fast": 10, "slow": 30, "direction": "short_only"}
+    },
+    "RANGE": {
+      "strategy": "MeanReversion",
+      "params": {"rsi_period": 14, "oversold": 30, "overbought": 70}
+    }
+  },
+  "on_regime_change": "hold",
+  "version": "1.0.0"
+}

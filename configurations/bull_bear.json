@@ -1,0 +1,23 @@
+{
+  "name": "Bull or Bear (200 SMA)",
+  "description": "Einfachstes Beispiel: über 200 SMA = Bull, drunter = Bear. Verschiedene Strategien für beide Phasen.",
+  "detector": {
+    "class": "BullBearRegimeDetector",
+    "params": {
+      "sma_period": 200,
+      "timeframe": "1h"
+    }
+  },
+  "assignments": {
+    "BULL": {
+      "strategy": "TrendFollowing",
+      "params": {"fast": 10, "slow": 30, "direction": "long_only"}
+    },
+    "BEAR": {
+      "strategy": "MeanReversion",
+      "params": {"rsi_period": 14, "oversold": 25, "overbought": 75}
+    }
+  },
+  "on_regime_change": "hold",
+  "version": "1.0.0"
+}

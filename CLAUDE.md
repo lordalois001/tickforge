@@ -1,0 +1,196 @@
+# CLAUDE.md
+
+Diese Datei wird von Claude Code automatisch gelesen. Sie definiert die Spielregeln für dieses Projekt.
+
+## Projekt-Übersicht
+
+**TradeView** ist ein Python-basierter TradingView-Clone mit:
+- Desktop-GUI (PySide6 + pyqtgraph)
+- Backtest-Engine mit sekundengenauer Simulation
+- Live-Trading über ProjectX/TopstepX-API
+- Daten aus MT5, ProjectX oder CSV, gespeichert in TimescaleDB
+- Replay-Modus für Backtest-Trades
+
+Aktuelle Phase: **siehe `docs/roadmap.md`**
+
+## Architektur-Prinzipien
+
+### Schichten
+
+```
+GUI (PySide6) → Application (Backtest/Replay) → Domain (Strategy/Indicators)
+              → Data (Aggregation/Sources)      → Infrastructure (DB/APIs)
+```
+
+**Regeln:**
+- Schichten dürfen nur nach unten abhängen, nie nach oben oder seitwärts.
+- Strategien greifen **niemals direkt** auf DB oder API zu — immer über den `StrategyContext`.
+- Live- und Backtest-Strategien teilen sich **denselben Code**. Der Context kapselt den Unterschied.
+- Die GUI ist eine reine View-Schicht: sie ruft Application-Services auf, hält keine Business-Logik.
+
+### Daten-Layer
+
+- **Eine `DataSource`-Schnittstelle** für alle Quellen (CSV, MT5, ProjectX). Niemals quellenspezifische Logik in höheren Schichten.
+- **TimescaleDB** speichert 1s-OHLC + Volumen-Felder (`volume`, `tick_count`, `buy_volume`, `sell_volume`, `vwap`). Höhere Timeframes (1m/5m/15m) sind Continuous Aggregates auf DB-Ebene — nicht in Python berechnen wenn die DB es kann.
+- **Live-formende Bars** (die aktuelle, noch nicht geschlossene Bar) baut der `BarBuilder` in Python aus 1s-Daten. Das ist der einzige Aggregations-Code in Python.
+- **Volumen-Aggregation aus Ticks** läuft im `TickAggregator`. Bei Quellen ohne Aggressor-Side-Info bleiben `buy_volume`/`sell_volume` NULL.
+- Alle Zeiten in **UTC** in der DB. Zeitzonen-Konversion nur in der GUI-Schicht.
+
+### Performance
+
+- Hot-Paths in **Polars** (nicht Pandas) und **Numba** wo Loops nötig sind.
+- Indikatoren als komponierbare, inkrementell aktualisierbare Objekte — nicht jedes Mal von Scratch berechnen.
+- Bei >1M Bars: immer Lazy-Polars erst, dann `collect()`.
+
+## Code-Conventions
+
+### Python
+
+- Python 3.12+ Features nutzen (PEP 695 Type Aliases, `type` Statement, etc.)
+- **Vollständige Type Hints** überall. `mypy --strict` muss durchgehen.
+- Public APIs: Docstrings im Google-Style.
+- Keine `print()` in Library-Code — `logging` verwenden.
+- Async-First wo I/O involviert ist.
+
+### Dateinamen / Struktur
+
+- `snake_case.py` für Module, `PascalCase` für Klassen.
+- Ein Konzept pro Modul. Lieber 5 kleine Dateien als eine `utils.py` mit 800 Zeilen.
+- Tests parallel zu Source: `src/tradeview/foo/bar.py` → `tests/unit/foo/test_bar.py`.
+
+### Imports
+
+- Absolute Imports: `from tradeview.data.sources import DataSource`.
+- Keine zirkulären Imports (mypy fängt's, aber bitte vermeiden).
+
+### Fehlerbehandlung
+
+- Eigene Exceptions in `tradeview.exceptions`. Keine generischen `Exception`-Raises.
+- An Schichtgrenzen Fehler übersetzen (DB-Fehler nicht in GUI durchreichen).
+
+## Git-Workflow
+
+### Branches
+
+- `main` ist immer lauffähig. Direkter Push verboten.
+- Feature-Branches: `feature/<phase>-<kurzbeschreibung>`, z.B. `feature/p2-backtest-engine`.
+- Fixes: `fix/<kurzbeschreibung>`.
+- Refactors: `refactor/<kurzbeschreibung>`.
+
+### Commits
+
+**Conventional Commits sind Pflicht.** Format:
+```
+<type>(<scope>): <kurze beschreibung>
+
+[optional body]
+[optional footer]
+```
+
+Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`, `style`, `build`, `ci`.
+
+Beispiele:
+- `feat(aggregator): add tick-to-1s bar builder`
+- `fix(backtest): correct off-by-one in bar iteration`
+- `test(indicators): add RSI edge cases`
+- `refactor(gui): extract chart panel into separate widget`
+
+**Commit nach jedem logisch abgeschlossenen Schritt.** Nicht erst am Ende eines großen Tasks. Lieber 10 kleine als 1 großer.
+
+### Pull Requests
+
+- Jede Phase / jedes Feature → ein PR.
+- PR-Titel folgt Conventional-Commit-Format.
+- Beschreibung enthält: Was, Warum, How-to-Test, Screenshots bei GUI-Änderungen.
+- CI muss grün sein bevor gemergt wird.
+- Squash-Merge bevorzugt für saubere Historie.
+
+### Verboten
+
+- `git push --force` auf `main`.
+- `git commit --no-verify` (Pre-commit Hooks umgehen).
+- Direkte Commits auf `main`.
+- API-Keys/Secrets committen. `.env` ist in `.gitignore`.
+
+## Testing
+
+- **Unit-Tests** für jede public function der Domain- und Data-Layer.
+- **Integration-Tests** für DB-Operationen (gegen echte TimescaleDB im Docker).
+- **Property-Based Tests** mit `hypothesis` für Aggregator und Indikatoren — die müssen mathematisch bombenfest sein.
+- **Snapshot-Tests** für Backtest-Ergebnisse: ein bekannter Datensatz + bekannte Strategie sollten immer dasselbe Ergebnis liefern. Off-by-one-Fehler werden sonst nicht entdeckt.
+- Coverage-Ziel: 80%+ in `data/` und `backtest/`, GUI ausgenommen.
+
+## Tooling
+
+- **`uv`** als Package Manager. Nie `pip install` direkt.
+- **`ruff`** für Linting + Formatting (ersetzt black, isort, flake8).
+- **`mypy --strict`** für Type-Checking.
+- **`pytest`** für Tests, mit `pytest-asyncio` für async.
+- **`pre-commit`** für lokale Hooks.
+- **`alembic`** für DB-Migrations.
+
+## Wenn du als Claude Code an diesem Projekt arbeitest
+
+### Am Anfang jeder Session (Pflicht-Reihenfolge)
+
+1. **Lies `progress.md`** zuerst. Dort steht wo wir aufgehört haben, was offen ist, was als nächstes ansteht. Wenn `progress.md` und Repository-Stand widersprechen (z.B. progress sagt "Branch X aktiv", aber wir sind auf main): nachfragen statt raten.
+2. **Lies `docs/roadmap.md`** für den großen Kontext.
+3. **Lies das aktuelle GitHub-Issue** (via `gh issue view <num>`) falls eines existiert.
+4. **`git status` + `git log --oneline -10`** für den aktuellen Code-Stand.
+
+### Während der Arbeit
+
+5. **Bei Strategy-Code immer den Strategy-Guide befolgen**: `docs/strategy-guide.md`. Strategien deklarieren Parameter als Class-Attribute, kennen kein I/O außerhalb des Context, und sind in Backtest/Live-Modus identisch.
+6. **Bei ML-Code immer das ML-Subsystem-Design befolgen**: `docs/ml-subsystem.md`. FeaturePipeline mit `transform_batch` + `transform_online`, Equivalence-Test ist Pflicht. Niemals random Cross-Validation auf Zeitreihen.
+7. **Bei neuen Strategien/Detektoren**: jede gehört in EIN eigenes File im jeweiligen Ordner (`strategies/` oder `detectors/`), niemals in den Core. Siehe `docs/plugin-system.md`. Templates verwenden (`_template.py`).
+8. **Bei GUI-Code immer das Design-System befolgen**: `docs/design-system.md`. Niemals hex-Codes direkt — Theme-Tokens via `tradeview.gui.theme` importieren. Schwarz mit hellblauen Akzenten ist die Identität.
+9. **Plane vor dem Coden:** bei größeren Tasks erst einen kurzen Plan vorschlagen, dann erst implementieren.
+10. **Schreibe Tests zuerst** bei Backtest-, Aggregator- und ML-Pipeline-Code. Das ist nicht-verhandelbar — subtile Fehler hier sind katastrophal.
+11. **Frag nach** bevor du Architektur-Entscheidungen änderst, die in dieser Datei stehen.
+12. **Commit oft.** Nach jedem grünen Test, nach jedem abgeschlossenen Refactor-Schritt. Conventional Commits.
+13. **Push regelmäßig.** Jeder commit der grün ist, sollte gepusht werden — das ist der Backup-Mechanismus falls die Session unerwartet endet.
+14. **Nutze `gh` CLI** für PRs, Issues, Reviews — ist installiert.
+
+### Am Ende jeder Session (Pflicht)
+
+15. **Update `progress.md`**:
+    - Erledigtes in "Heute / diese Session erledigt" eintragen
+    - "Mitten drin" aktualisieren (oder leeren wenn alles fertig)
+    - "Direkt als Nächstes" so spezifisch wie möglich für den nächsten Start
+    - Eine Zeile im Session-Log
+16. **Commit & push `progress.md`** auf den aktuellen Branch. `chore(progress): update session log` o.ä.
+17. **Falls Branch grün und an natürlicher Pause**: optional PR öffnen mit `gh pr create`.
+
+### Sicherheits-Regeln
+
+- **Keine Daten committen.** Test-Fixtures: nur winzige, synthetische Beispiele.
+- **Keine Models committen.** `models/`-Verzeichnis ist in `.gitignore`. Modell-Artefakte werden separat geteilt.
+- **Niemals `git push --force` auf `main`** oder `git commit --no-verify`.
+- **Bei Unsicherheit über Architektur-Entscheidungen oder Scope**: stoppen und fragen, nicht raten.
+
+## Domain-Wissen (für schnelleren Kontext)
+
+- **Bar / Candle / OHLC**: Open-High-Low-Close-Volume für ein Zeitintervall.
+- **Tick**: einzelner Trade mit Preis, Volumen und ggf. Aggressor-Side (Buy/Sell).
+- **Timeframe**: 1s, 1m, 5m, 15m sind unsere Standard-Timeframes.
+- **Backtest**: Strategie gegen historische Daten laufen lassen.
+- **Live**: Strategie gegen Echtzeit-Daten laufen lassen.
+- **Replay**: einen vergangenen Backtest als "Video" mit Slider durchspielen.
+- **VWAP**: Volume-Weighted Average Price — sum(price × vol) / sum(vol).
+- **Optimizer**: Tool das viele Parameter-Kombinationen einer Strategie durchprobiert.
+- **Grid Search**: alle Parameter-Kombinationen durchprobieren. Vollständig aber explosiv.
+- **Random Search**: zufällige Stichproben aus dem Parameter-Raum.
+- **Bayesian Optimization**: lernt aus History welche Parameter-Regionen vielversprechend sind (Optuna).
+- **Walk-Forward Analyse (WFA)**: Daten in IS/OOS-Fenster splitten, optimieren+testen, rollen.
+- **WFE (Walk-Forward Efficiency)**: OOS-Performance / IS-Performance. <1 = möglicher Overfit.
+- **Monte Carlo Simulation (MCS)**: viele zufällige Varianten generieren, Verteilung der Ergebnisse anschauen.
+- **Overfitting**: Strategie funktioniert auf den optimierten Daten, scheitert auf neuen.
+- **Switcher**: Meta-Strategy die einen Detector + n Sub-Strategien hält, wechselt Sub-Strats basierend auf Regime.
+- **Configuration**: persistiertes GUI-Konstrukt das einen Detector + Regime→Strategy-Mapping definiert. Wird per Klick zusammengebaut, in DB gespeichert, in Backtest/Replay/Live verwendbar. Intern automatisch zu einem `StrategySwitcher` deserialisiert. Siehe `docs/configurations.md`.
+- **Regime-Vokabular**: jeder Detector definiert SEINEN EIGENEN Enum an möglichen Regimes (TREND_UP/RANGE oder BREAKOUT/REVERSAL oder LOW_VOL/HIGH_VOL etc.). Keine globale Regime-Liste — die GUI generiert Assignment-Tabellen dynamisch aus `Detector.regime_type`.
+- **HMM**: Hidden Markov Model — unsupervised Regime-Discovery via `hmmlearn`.
+- **Triple-Barrier-Labels**: López de Prado's Labeling-Methode für ML — TP/SL/Time-Barrier.
+- **Purged K-Fold**: Time-Series-CV mit Lücke zwischen Train/Test gegen Label-Leakage.
+- **Train/Serve-Skew**: Feature-Berechnung im Training ≠ im Live → Modell versagt live. Mitigation: eine FeaturePipeline mit `transform_batch` + `transform_online`, plus Equivalence-Test.
+- **ProjectX / TopstepX**: Futures-Broker-API. SDK: `project-x-py`.
+- **MT5 / MetaTrader 5**: Forex/CFD-Plattform. Python-SDK nur unter Windows.

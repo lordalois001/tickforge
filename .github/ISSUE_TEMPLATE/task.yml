@@ -1,0 +1,52 @@
+name: Task
+description: Eine konkrete Arbeitseinheit (Feature, Refactor, etc.)
+title: "[Phase X] "
+labels: ["task"]
+body:
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      options:
+        - Phase 0 — Setup
+        - Phase 1 — Daten-Fundament
+        - Phase 2 — Backtest-Engine
+        - Phase 3 — Strategy-API
+        - Phase 4 — GUI Grundgerüst
+        - Phase 5 — Backtest-Replay
+        - Phase 5b — Parameter-Optimizer
+        - Phase 5c — Walk-Forward & Monte Carlo
+        - Phase 5d — Regime Detection & Switcher
+        - Phase 5e — ML-Subsystem (Core)
+        - Phase 5f — ML GUI Integration
+        - Phase 6 — ProjectX-Integration
+        - Phase 7 — Live-Trading-UI
+        - Phase 8 — Drawings & Indikator-UI
+        - Übergreifend
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Beschreibung
+      description: Was soll gemacht werden?
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Akzeptanzkriterien
+      description: Wann ist der Task fertig?
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Hinweise
+      description: Architektur-Hinweise, betroffene Module, etc.

@@ -1,0 +1,88 @@
+# ─── Python ──────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Build / Distribution
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ─── Daten / Secrets ─────────────────────────────────────────────
+# NIEMALS Marktdaten, Credentials oder trainierte Modelle ins Repo!
+data/
+!data/.gitkeep
+*.csv
+*.parquet
+*.duckdb
+*.duckdb.wal
+
+# Trainierte Modelle (zu groß, separat versionieren)
+models/
+!models/.gitkeep
+*.joblib
+*.pt
+*.pth
+*.onnx
+
+.env
+.env.local
+.env.*.local
+config.local.json
+*.key
+*.pem
+secrets/
+
+# Logs
+logs/
+*.log
+
+# ─── IDEs / Editors ──────────────────────────────────────────────
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.shared.json
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── OS ──────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ─── Docker / DB ─────────────────────────────────────────────────
+docker-data/
+postgres-data/
+
+# ─── Jupyter ─────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ─── Misc ────────────────────────────────────────────────────────
+.claude/
+node_modules/

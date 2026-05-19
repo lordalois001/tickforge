@@ -1,0 +1,32 @@
+{
+  "name": "Breakout or Fade",
+  "description": "Momentum-Chase auf Breakouts, Fade auf Reversals, in Konsolidierung gar nichts.",
+  "detector": {
+    "class": "BreakoutRegimeDetector",
+    "params": {
+      "lookback": 50,
+      "atr_mult": 2.0,
+      "timeframe": "5m"
+    }
+  },
+  "assignments": {
+    "BREAKOUT_UP": {
+      "strategy": "MomentumChase",
+      "params": {"atr_stop": 1.5, "qty": 2, "direction": "long_only"}
+    },
+    "BREAKOUT_DOWN": {
+      "strategy": "MomentumChase",
+      "params": {"atr_stop": 1.5, "qty": 2, "direction": "short_only"}
+    },
+    "REVERSAL": {
+      "strategy": "FadeStrategy",
+      "params": {"rsi_threshold": 70, "qty": 1}
+    },
+    "CONSOLIDATION": {
+      "strategy": null,
+      "params": {}
+    }
+  },
+  "on_regime_change": "close",
+  "version": "1.0.0"
+}

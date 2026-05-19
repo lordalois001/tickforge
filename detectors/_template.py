@@ -1,0 +1,85 @@
+"""Template for new regime detectors. Copy and rename.
+
+A RegimeDetector classifies market state into discrete regimes. Strategies
+use detectors either as a class attribute (`detector = MyDetector(...)`) or
+via the StrategySwitcher / Configurations.
+
+IMPORTANT: Each detector defines its OWN regime vocabulary. There are no
+global regime labels. A trend detector has TREND_UP/TREND_DOWN/RANGE; a
+breakout detector has BREAKOUT_UP/BREAKOUT_DOWN/REVERSAL/CONSOLIDATION; a
+volatility detector has LOW_VOL/MID_VOL/HIGH_VOL. Pick whatever vocabulary
+fits what your detector measures.
+
+Files starting with underscore are ignored by the detector discovery.
+"""
+from __future__ import annotations
+
+from enum import Enum
+
+from tradeview.strategy import RegimeDetector, StrategyContext
+from tradeview.optimization.params import IntParam, FloatParam
+
+
+class MyRegime(Enum):
+    """Define your own regime labels. Use UPPER_SNAKE_CASE.
+
+    The labels should be specific to what your detector measures. Don't
+    reuse another detector's vocabulary unless you genuinely classify the
+    same thing.
+    """
+    BULLISH = "bullish"
+    BEARISH = "bearish"
+    NEUTRAL = "neutral"
+
+
+class MyDetector(RegimeDetector):
+    """One-line description shown in the GUI."""
+
+    # ─── Metadata ───────────────────────────────────────────────────
+    name = "My Detector"
+    description = "Detailed description for the GUI."
+    author = "Your name"
+    version = "0.1.0"
+
+    # ─── Output type ────────────────────────────────────────────────
+    # This is what the GUI uses to auto-generate the assignment table
+    # in Configurations. Every value of this enum becomes a row.
+    regime_type = MyRegime
+
+    # ─── Optional: default colors per regime ────────────────────────
+    # Used to color chart background and timeline in replay/live.
+    # User can override per-Configuration if they want.
+    regime_colors = {
+        MyRegime.BULLISH: "#26A69A",   # teal (matches theme)
+        MyRegime.BEARISH: "#EF5350",   # red
+        MyRegime.NEUTRAL: "#8B97A8",   # neutral gray
+    }
+
+    # ─── Parameters (optimizable) ───────────────────────────────────
+    threshold = FloatParam(default=0.0, low=-1.0, high=1.0, step=0.05)
+    period = IntParam(default=20, low=5, high=100)
+
+    # ─── Required: which timeframes ─────────────────────────────────
+    timeframes = ("15m",)
+
+    # ─── Classification ─────────────────────────────────────────────
+
+    def on_start(self, ctx: StrategyContext) -> None:
+        """Optional setup."""
+        pass
+
+    def classify(self, ctx: StrategyContext) -> MyRegime:
+        """Return the current regime. Called on every bar of the
+        subscribed timeframe."""
+        # Example: classify by SMA slope
+        sma = ctx.indicator("sma", period=self.period, timeframe="15m")
+        if sma.value is None or sma.value_at(-5) is None:
+            return MyRegime.NEUTRAL
+
+        slope = (sma.value - sma.value_at(-5)) / sma.value_at(-5)
+        if slope > self.threshold:
+            return MyRegime.BULLISH
+        elif slope < -self.threshold:
+            return MyRegime.BEARISH
+        else:
+            return MyRegime.NEUTRAL

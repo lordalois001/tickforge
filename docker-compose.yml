@@ -1,0 +1,46 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: tradeview-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-tradeview}
+      POSTGRES_USER: ${DB_USER:-tradeview}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tradeview}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=256MB
+
+  # Optional: pgAdmin für DB-Inspection
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: tradeview-pgadmin
+    restart: unless-stopped
+    profiles: ["tools"]  # nur mit --profile tools starten
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@tradeview.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+
+volumes:
+  timescale_data:
