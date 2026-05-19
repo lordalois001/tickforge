@@ -119,6 +119,9 @@ class SimulatedBroker:
     def all_orders(self) -> list[Order]:
         return list(self._orders.values())
 
+    def get_order(self, order_id: int) -> Order | None:
+        return self._orders.get(order_id)
+
     # ─── order placement ────────────────────────────────────────────────
 
     def place_order(

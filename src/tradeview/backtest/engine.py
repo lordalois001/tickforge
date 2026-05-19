@@ -49,7 +49,7 @@ from tradeview.backtest.metrics import (
     win_rate,
 )
 from tradeview.backtest.slippage import FixedTickSlippage, SlippageModel
-from tradeview.backtest.types import Fill, OrderSide, Position, Trade
+from tradeview.backtest.types import Fill, OrderSide, OrderStatus, OrderType, Position, Trade
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
 from tradeview.data.types import Bar, SymbolInfo, Timeframe
@@ -177,7 +177,16 @@ class BacktestEngine:
                 slippage=slippage_model,
                 tick_size=symbol_info.tick_size,
             )
+            # Conservative same-bar conflict: when SL (STOP) and TP (LIMIT) of
+            # the same bracket both produce fills in this bar, fill SL first
+            # so its OCO sibling cancellation skips the TP. Order: STOP →
+            # STOP_LIMIT → MARKET → LIMIT.
+            raw_fills.sort(key=lambda f: _fill_priority(broker, f.order_id))
             for raw in raw_fills:
+                order = broker.get_order(raw.order_id)
+                if order is None or order.status is not OrderStatus.PENDING:
+                    # OCO sibling already cancelled this one — skip.
+                    continue
                 commission_charged = commission_model.charge(
                     raw.side, raw.qty, raw.price, point_value
                 )
@@ -263,6 +272,21 @@ class BacktestEngine:
 
 
 # ─── helpers ────────────────────────────────────────────────────────────────
+
+
+_FILL_PRIORITY: dict[OrderType, int] = {
+    OrderType.STOP: 0,
+    OrderType.STOP_LIMIT: 1,
+    OrderType.MARKET: 2,
+    OrderType.LIMIT: 3,
+}
+
+
+def _fill_priority(broker: SimulatedBroker, order_id: int) -> int:
+    o = broker.get_order(order_id)
+    if o is None:
+        return 99
+    return _FILL_PRIORITY.get(o.type, 99)
 
 
 def _compute_metrics(
