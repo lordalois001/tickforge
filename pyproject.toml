@@ -77,8 +77,7 @@ dev = [
 ]
 
 [project.scripts]
-tradeview = "tradeview.gui.main:main"
-tradeview-ingest = "tradeview.scripts.ingest:main"
+tradeview = "tradeview.cli:main"
 
 [build-system]
 requires = ["hatchling"]
