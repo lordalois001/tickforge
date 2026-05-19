@@ -15,7 +15,7 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 ## 🎯 Aktueller Fokus
 
 **Phase:** Phase 0 ✅ + Phase 1a ✅ — fertig. Bereit für **Phase 1b** (DataSource Interface + CSV + TickAggregator).
-**Branch:** `main` (Feature-Branch `feature/p0-setup-and-p1a-db-schema` ist gemergt + gelöscht)
+**Branch:** `feature/p1-prep` (Prep-Branch, nicht gemergt — hält die Architektur-Invarianten in CLAUDE.md bis Phase 1b startet)
 **Issue:** —
 
 ---
@@ -88,3 +88,4 @@ Vorschlag für Branch: `feature/p1b-datasource-csv-tickagg`
 | Datum | Phase | Was passiert |
 |---|---|---|
 | 2026-05-19 | 0 + 1a | Repo gebootstrapt, Settings + Alembic + 5 Migrations + Integration-Tests, PR #1 grün gemergt |
+| 2026-05-19 | 1-prep | CLAUDE.md mit Architektur-Invarianten verdichtet (Datentypen, Symbol-Naming, Volumen-Semantik, Tick-Aggregation, Dukascopy-Schema, Testing- + CLI-Konventionen). Disziplin-Regeln gegen Direkt-Push auf main. |
