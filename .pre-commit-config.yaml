@@ -27,7 +27,9 @@ repos:
       - id: mypy
         additional_dependencies:
           - pydantic>=2.8
+          - pydantic-settings>=2.4
           - types-python-dateutil
+          - sqlalchemy>=2.0
         args: [--config-file=pyproject.toml]
         files: ^src/
         # GUI-Module ausnehmen, mypy mit PySide6 ist mühsam
