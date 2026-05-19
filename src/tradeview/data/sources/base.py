@@ -32,14 +32,20 @@ from typing import Protocol, runtime_checkable
 
 import polars as pl
 
-from tradeview.data.types import SymbolInfo, Tick
+from tradeview.data.types import Tick
 
 __all__ = ["DataSource"]
 
 
 @runtime_checkable
 class DataSource(Protocol):
-    """Common interface for every tick provider."""
+    """Common interface for every tick provider.
+
+    Sources are tick-only. Symbol metadata (tick_size, tick_value,
+    asset_class) is owned by the `symbols` table and looked up via the DB
+    layer — not by the source. This keeps source implementations slim and
+    means each piece of information has exactly one home.
+    """
 
     name: str
     """Stable identifier, e.g. ``"dukascopy"``, ``"csv"``, ``"projectx"``.
@@ -47,16 +53,6 @@ class DataSource(Protocol):
     Used to look up source-specific tickers in `symbol_mappings` and to
     tag log lines.
     """
-
-    async def symbol_info(self, symbol: str) -> SymbolInfo:
-        """Return symbol metadata (tick size/value/asset class).
-
-        Raises `SymbolNotFoundError` if the canonical symbol isn't known to
-        this source. The error message must include an actionable
-        `tradeview symbols add` command — `SymbolNotFoundError` already
-        renders that.
-        """
-        ...
 
     def stream_ticks(
         self,

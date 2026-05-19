@@ -9,21 +9,13 @@ import polars as pl
 import pytest
 
 from tradeview.data.sources.base import DataSource
-from tradeview.data.types import TICK_SCHEMA, AssetClass, SymbolInfo, Tick
+from tradeview.data.types import TICK_SCHEMA, Tick
 
 
 class _FakeSource:
     """Minimal in-memory DataSource for protocol-conformance testing."""
 
     name = "fake"
-
-    async def symbol_info(self, symbol: str) -> SymbolInfo:
-        return SymbolInfo(
-            symbol=symbol,
-            asset_class=AssetClass.FUTURE,
-            tick_size=0.25,
-            tick_value=5.0,
-        )
 
     async def stream_ticks(
         self,
@@ -82,14 +74,6 @@ async def test_stream_ticks_batch_yields_dataframes_matching_schema() -> None:
     batches = [df async for df in src.stream_ticks_batch("ES", start, end)]
     assert len(batches) == 1
     assert batches[0].schema == pl.Schema(TICK_SCHEMA)
-
-
-@pytest.mark.asyncio
-async def test_symbol_info_returns_symbolinfo() -> None:
-    src = _FakeSource()
-    info = await src.symbol_info("ES")
-    assert info.symbol == "ES"
-    assert info.asset_class == AssetClass.FUTURE
 
 
 def test_object_missing_methods_is_not_a_datasource() -> None:
