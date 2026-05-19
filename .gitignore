@@ -30,16 +30,18 @@ htmlcov/
 
 # ─── Daten / Secrets ─────────────────────────────────────────────
 # NIEMALS Marktdaten, Credentials oder trainierte Modelle ins Repo!
-data/
-!data/.gitkeep
+# Nur die top-level data/ und models/ Verzeichnisse — NICHT src/tradeview/data/
+# oder tests/unit/data/, die enthalten Code.
+/data/
+!/data/.gitkeep
 *.csv
 *.parquet
 *.duckdb
 *.duckdb.wal
 
 # Trainierte Modelle (zu groß, separat versionieren)
-models/
-!models/.gitkeep
+/models/
+!/models/.gitkeep
 *.joblib
 *.pt
 *.pth
