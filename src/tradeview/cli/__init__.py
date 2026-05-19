@@ -17,6 +17,7 @@ from __future__ import annotations
 import click
 
 from tradeview import __version__
+from tradeview.cli.bars import bars
 from tradeview.cli.ingest import ingest
 from tradeview.cli.symbols import symbols
 from tradeview.logging import configure_logging
@@ -39,3 +40,4 @@ def main(log_level: str | None) -> None:
 
 main.add_command(symbols)
 main.add_command(ingest)
+main.add_command(bars)
