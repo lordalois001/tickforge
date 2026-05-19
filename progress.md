@@ -73,7 +73,7 @@ Vorschlag für Branch: `feature/p1b-datasource-csv-tickagg`
 
 ## 🐛 Bekannte Probleme
 
-- keine offenen
+- **Branch-Protection nicht aktiv (GitHub Free, privates Repo). Disziplin-basiert.** Direkter Commit/Push auf `main` ist per CLAUDE.md verboten, aber technisch nicht gesperrt. Ein lokaler `pre-push`-Hook (`.git/hooks/pre-push`, nicht versioniert) blockt versehentliche Direkt-Pushes. Beim nächsten Session-Start als Reminder lesen.
 
 ## 📝 Notizen für mich selbst
 
