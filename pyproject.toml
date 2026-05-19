@@ -77,8 +77,7 @@ dev = [
 ]
 
 [project.scripts]
-tradeview = "tradeview.gui.main:main"
-tradeview-ingest = "tradeview.scripts.ingest:main"
+tradeview = "tradeview.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -132,7 +131,7 @@ disallow_untyped_decorators = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyqtgraph.*", "MetaTrader5.*"]
+module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*"]
 ignore_missing_imports = true
 
 # ─── Pytest ────────────────────────────────────────────────────────────────

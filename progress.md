@@ -14,62 +14,46 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + Phase 1a ✅ — fertig. Bereit für **Phase 1b** (DataSource Interface + CSV + TickAggregator).
-**Branch:** `main` (Feature-Branch `feature/p0-setup-and-p1a-db-schema` ist gemergt + gelöscht)
+**Phase:** Phase 0 ✅ + Phase 1a ✅ + Phase 1b ✅ — Daten-Layer steht. Bereit für **Phase 1c** (ProjectX-Source) oder **Phase 1e** (BarRepository + Caching, je nach Priorisierung).
+**Branch:** `feature/p1-prep` (enthält jetzt die Architektur-Invarianten in CLAUDE.md UND Phase 1b — wird in einem Stück gemergt)
 **Issue:** —
 
 ---
 
 ## ✅ Heute / diese Session erledigt
 
-### Phase 0 — Setup ✅ (bis auf Branch-Protection, siehe offene Fragen)
-- `git init`, Initial-Scaffold-Commit auf `main`, gepusht zu `lordalois001/tradeview`
-- `uv sync --all-extras` — alle Deps installiert, `uv.lock` committed (1.4k Zeilen)
-- `pre-commit install --hook-type pre-commit --hook-type commit-msg` — beide Hooks aktiv
-- TimescaleDB läuft via `docker compose up -d timescaledb` (Mac: Port 5433 in `.env`, weil 5432 lokal belegt war; `.env.example` bleibt auf 5432 für andere Clones)
-- Pre-commit ruff von v0.6.4 → v0.15.13 (Drift mit lokal installiertem ruff)
-- Pre-commit mypy: `pydantic-settings` und `sqlalchemy` zu `additional_dependencies` ergänzt
-- CI grün auf PR #1 (Lint + Tests via TimescaleDB-Service in GitHub Actions)
-
-### Phase 1a — DB-Schema ✅
-- `src/tradeview/config.py` — pydantic-settings `Settings` mit Sub-Settings für DB / ProjectX / MT5; computed URLs (asyncpg, psycopg, raw DSN), SecretStr-Passwörter ohne repr-Leak; `get_settings()` cached
-- Alembic gewired: `alembic.ini` + `migrations/env.py` (liest URL aus `tradeview.config`)
-- 5 Migrationen committed und round-trip-getestet:
-  - `0001` symbols + symbol_mappings + `CREATE EXTENSION timescaledb`
-  - `0002` `bars_1s` Hypertable (OHLC, volume, tick_count, buy_volume, sell_volume, vwap; 1d-Chunks; OHLC-CHECKs)
-  - `0003` Continuous Aggregates `bars_1m` / `5m` / `15m` (volumen-summiert, VWAP-gewichtet, NULL-Propagation)
-  - `0004` `backtest_runs` + `optimizer_runs` + `optimizer_trials` (JSONB params/metrics, status CHECK, FK ON DELETE CASCADE)
-  - `0005` Compression-Policy auf `bars_1s` nach 7d (zuletzt, damit Tests nicht gestört werden)
-- 13 Integration-Tests in `tests/integration/test_migrations.py` decken Tabellen-Existenz, Hypertable-Registry, CAGG-Aggregation, NULL-Propagation, FK-Cascades, Unique-Constraints, OHLC-CHECKs, JSONB-Round-trip, Status-CHECKs ab
-- Skip-Mechanismus: Integration-Tests werden automatisch geskippt wenn keine DB erreichbar ist → `uv run pytest` läuft auch ohne Docker
-- Coverage src/ = 100% (76 Statements, 23 Tests grün)
-- PR #1 squash-merged (1d7e01c auf main)
+### Phase 1b — DataSource Interface + CSV + TickAggregator ✅
+- Domain-Typen `src/tradeview/data/types.py`: `Tick`, `Bar`, `SymbolInfo`, `Timeframe` als `frozen=True, slots=True` Dataclasses; `AggressorSide` Literal-Alias (PEP 695); `AssetClass` StrEnum; `TICK_SCHEMA` / `BAR_SCHEMA` Polars-Schemas als Single Source of Truth zwischen Components.
+- `tradeview.exceptions`: `TradeViewError` + `DataSourceError`, `IngestionError`, `SymbolNotFoundError`. Letzterer baut eine handlungsleitende Message mit dem genauen `tradeview symbols add ...` Befehl, inkl. Source-Hint im Kommentar.
+- `tradeview.logging`: structlog-Setup (TTY-Human / Pipe-JSON Auto-Detection), `get_logger(__name__)` als einzige Logger-API.
+- `DataSource` Protocol (`src/tradeview/data/sources/base.py`) — tick-only, zwei Yield-Modi: `stream_ticks` (AsyncIterator[Tick]) für Per-Tick-Konsum, `stream_ticks_batch` (AsyncIterator[pl.DataFrame]) für Bulk-Ingest. Symbol-Metadata wurde aus dem Protocol entfernt (lebt in `symbols`-Tabelle).
+- `TickAggregator` (`src/tradeview/data/aggregation/tick_aggregator.py`): Batch-Pfad via Polars `group_by_dynamic`, Incremental-Pfad via `IncrementalAggregator` (per-Symbol stateful). Equivalence-Test zwischen den beiden ist pflichtig und grün. NULL-Propagation strikt: any-NULL → volume/vwap/buy/sell NULL.
+- `DukascopyParquetSource` — liest `<root>/<SYMBOL>/YYYY-MM-DD.parquet`, akzeptiert auch direkt das Symbol-Verzeichnis. Mapping per CLAUDE.md-Tabelle, Dukascopy-Volumes bleiben als bid_volume/ask_volume auf Ticks erhalten aber NICHT als 1s-Volume (lot-indikativ ≠ Kontraktvolumen). last_price / aggressor_side = NULL.
+- `CSVSource` mit Auto-Detection: `mt5tick` (erkannt an `last`+`flags`-Headern) und `generic_tick`. Aliases für gängige Header-Varianten (timestamp/datetime, bidprice, last/last_price/price, side/aggressor, …). Naive Timestamps → UTC.
+- `IngestionPipeline.ingest(source, symbol, start, end)`: Symbol-Resolution → Dedup → Aggregator → Gap-Detection → COPY in Temp-Table → `INSERT ON CONFLICT (symbol_id, time)` DO NOTHING (Default) oder DO UPDATE (`--replace`, per-Row). `IngestionStats` mit Counters.
+- `tradeview` CLI als Click-Group (`src/tradeview/cli/`): `tradeview symbols add/list`, `tradeview ingest dukascopy/csv`. `pyproject.toml` Entry-Point auf `tradeview.cli:main` umgestellt, `tradeview-ingest` entfernt.
+- 122 Tests grün: 18 Aggregator (inkl. hypothesis property + batch/incremental equivalence), 10 Dukascopy, 11 CSV, 10 Ingestion-Helpers, 11 CLI-Smoke, 4 End-to-End-Integration gegen TimescaleDB, 19 Types, 6 Exceptions, 7 Logging, 4 DataSource-Protocol, plus Phase 1a Migration-Tests.
+- mypy --strict grün, ruff clean (RUF012 + RUF009 + asyncpg-stubs sind in pyproject sauber gehandhabt). Pre-commit ruff auf v0.15.13 und mypy auf v1.20.2 gehoben (+pydantic-settings, sqlalchemy, polars, structlog, click in additional_dependencies).
+- 8 Commits auf `feature/p1-prep`: scaffolding cleanups → types → exceptions+logging → DataSource Protocol → TickAggregator → Dukascopy → CSV → Ingestion → CLI → Integration-Tests.
 
 ## 🚧 Mitten drin
 
-— nichts. Phase 1a ist sauber abgeschlossen.
+— nichts.
 
 ## 🔜 Direkt als Nächstes
 
-**Phase 1b — DataSource Interface + CSV** (siehe `docs/roadmap.md` Zeile 30–35)
+1. **PR `feature/p1-prep` öffnen** — bringt Architektur-Invarianten + ganzes Phase 1b auf main. CI-Pass abwarten, dann squash-mergen.
+2. Lokal `git checkout main && git pull` (per CLAUDE.md Disziplin-Regel).
+3. **Phase 1c — ProjectX Source** (Roadmap Zeile 37–41): `project-x-py` integrieren, historische Daten via REST, Live-Ticks via WebSocket, Symbol-Mapping ProjectX↔canonical.
 
-1. Domain-Datentypen: `Tick` (mit Aggressor-Side), `Bar`, `SymbolInfo` als pydantic-Modelle oder frozen dataclasses
-2. `DataSource` Protocol in `tradeview.data.sources` (async iterator über Ticks bzw. Bars)
-3. `TickAggregator` — Ticks → 1s-Bar inkl. Volume-Splits, VWAP, Tick-Count
-4. `CSVSource` mit Format-Auto-Detection (Header-Sniffing für gängige Spalten-Namen)
-5. `Ingestion`-Pipeline: Dedup, Gap-Detection, OHLC-Sanity gegen die DB-Constraints
-6. Unit-Tests für TickAggregator (property-based mit `hypothesis` — Aggregator muss mathematisch bombenfest sein)
+Alternativ Phase 1e (BarRepository + BarBuilder für live-formende Bars) wenn wir zuerst die Read-Seite fertig machen wollen.
 
-Vorschlag für Branch: `feature/p1b-datasource-csv-tickagg`
+Vorschlag-Branch für Phase 1c: `feature/p1c-projectx-source`.
 
 ## ❓ Offene Fragen / Entscheidungen
 
-- **Branch-Protection auf main**: GitHub Free erlaubt Branch-Protection und Rulesets nicht auf privaten Repos. Optionen:
-  1. Repo public machen (free + alle Features)
-  2. GitHub Pro (~$4/Monat) für private Branch-Protection
-  3. Erstmal ohne — pre-commit Hooks + Konvention reichen für Solo-Entwicklung
-  → entscheiden, bevor das Team wächst.
-- **Sekundärer DB-Port (5433) lokal** — meine `.env` benutzt 5433 weil 5432 auf meinem System belegt ist. Für jeden anderen Clone funktioniert weiterhin 5432 aus `.env.example`. Keine Aktion nötig, aber notiert.
+- **Branch-Protection auf main**: GitHub Free erlaubt Branch-Protection und Rulesets nicht auf privaten Repos. Disziplin-basiert + lokaler pre-push-Hook. → unverändert offen.
+- **Sekundärer DB-Port (5433) lokal** — meine `.env` benutzt 5433 weil 5432 auf meinem System belegt ist. `.env.example` bleibt 5432 für andere Clones. → unverändert.
 
 ## 🐛 Bekannte Probleme
 
@@ -80,6 +64,8 @@ Vorschlag für Branch: `feature/p1b-datasource-csv-tickagg`
 - Pre-commit-Hooks pinnen — Versions-Drift zwischen pre-commit-Pin und `uv sync`-Version führt zu CI-Roten lokal grün. Lieber gemeinsam bumpen.
 - CAGGs unter Alembic brauchen `COMMIT`/`BEGIN` um das transactional-DDL-Wrapping. Siehe `migrations/versions/0003_continuous_aggregates.py`.
 - TimescaleDB CAGG-Materialisierung überlebt `TRUNCATE bars_1s` — Integration-Tests müssen daher per-Test ein eindeutiges Time-Window benutzen.
+- `pl.Float64` vs `pl.Float64()`: in Schemas immer Instanzen (mit `()`) verwenden, sonst pulled mypy `type[Float64]` raus.
+- `INSERT ... ON CONFLICT DO UPDATE` zählt im Postgres-Command-Tag mit "INSERT 0 N" als inserted, nicht als skipped. Wenn man inserted vs. updated unterscheiden muss, braucht's ein `xmax = 0` Check pro Zeile.
 
 ---
 
@@ -88,3 +74,5 @@ Vorschlag für Branch: `feature/p1b-datasource-csv-tickagg`
 | Datum | Phase | Was passiert |
 |---|---|---|
 | 2026-05-19 | 0 + 1a | Repo gebootstrapt, Settings + Alembic + 5 Migrations + Integration-Tests, PR #1 grün gemergt |
+| 2026-05-19 | 1-prep | CLAUDE.md mit Architektur-Invarianten verdichtet (Datentypen, Symbol-Naming, Volumen-Semantik, Tick-Aggregation, Dukascopy-Schema, Testing- + CLI-Konventionen). Disziplin-Regeln gegen Direkt-Push auf main. |
+| 2026-05-19 | 1b | Domain-Types + DataSource Protocol + TickAggregator (batch + incremental) + DukascopyParquetSource + CSVSource + Ingestion-Pipeline + CLI. 122 Tests grün, mypy/ruff sauber. |

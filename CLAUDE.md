@@ -42,6 +42,66 @@ GUI (PySide6) → Application (Backtest/Replay) → Domain (Strategy/Indicators)
 - Indikatoren als komponierbare, inkrementell aktualisierbare Objekte — nicht jedes Mal von Scratch berechnen.
 - Bei >1M Bars: immer Lazy-Polars erst, dann `collect()`.
 
+## Architektur-Invarianten
+
+Diese Regeln gelten **dauerhaft und projektweit**. Sie werden nicht in Phase-Prompts wiederholt. Wenn ein Phase-Prompt ihnen widerspricht: stoppen und fragen.
+
+### Datentypen & Transport
+
+- **Domain-Typen** für High-Frequency-Pfade (Tick, Bar, …): `@dataclass(frozen=True, slots=True)`. Kein pydantic — der Validation-Overhead pro Tick ist tödlich.
+- **pydantic `BaseModel`** ausschließlich für Config und API-Boundary-Typen (REST-Payloads, JSON-Konfigurationsfiles).
+- **Polars** ist das primäre Transport-Format zwischen Komponenten (DataFrame / LazyFrame).
+- **Pandas** nur direkt an External-Lib-Boundaries (z.B. `dukascopy-python` liefert Pandas — sofort in Polars konvertieren, danach nirgends mehr Pandas).
+- **async I/O** standardmäßig (`asyncio`). Synchron nur intern, wenn der Pfad nachweislich rein CPU-bound ist.
+- **structlog** für jedes Logging. Kein `print()` in Library-Code. Konfiguriert: menschen-lesbar im TTY, JSON-Lines wenn `stdout` kein TTY ist.
+
+### Symbol-Naming
+
+- **Canonical Symbols**: kurz, broker-unabhängig, in UPPER_SNAKE_CASE. Beispiele: `NQ_100`, `EUR_USD`, `ES`. Quelle der Wahrheit ist `symbols.symbol` in der DB.
+- **Broker-spezifische Ticker** (z.B. ProjectX `CON.F.US.NQ.M25`, Dukascopy `eurusd`) leben ausschließlich in `symbol_mappings`.
+- Im Code **immer mit canonical** arbeiten. Mapping passiert genau einmal — an der Source-Boundary (DataSource-Implementation, Order-Routing) — und sonst nirgends.
+
+### Volumen-Semantik
+
+- `volume` = Total Volume in der Bar (Summe über alle Ticks der Sekunde).
+- `tick_count` = Anzahl Ticks in der Sekunde. Immer befüllbar, auch wenn `volume` NULL ist.
+- `buy_volume` / `sell_volume` = nur befüllt wenn `aggressor_side` im Tick vorhanden (z.B. ProjectX Level-2). Bei Quellen ohne Aggressor-Information bleiben beide NULL. **Niemals 0 als Ersatz für "unbekannt"**.
+- `vwap` = `sum(price * volume) / sum(volume)`. Als `price` gilt `last_price` wenn vorhanden, sonst Mid-Price `(bid + ask) / 2`.
+
+### Tick-Aggregation
+
+- **Eine `TickAggregator`-Implementierung** bedient sowohl historischen Import als auch Live-Streaming. Output-Semantik muss in beiden Modi identisch sein (Property-Test pflichtig).
+- **Batch-Modus** (historisch): Polars vectorized via `group_by_dynamic("time", every="1s")`. Keine Python-Loops über Ticks.
+- **Inkrementell** (live): pro Tick ein State-Update; gibt fertige 1s-Bars beim Sekunden-Wechsel zurück.
+- **1s-Bars sind die kleinste persistierte Einheit.** Rohe Tick-Files (Parquet) bleiben als Backup auf der Platte und werden **nicht** in die DB geschrieben — Volumen wäre untragbar.
+
+### Dukascopy-Parquet-Schema (Referenz für DataSources)
+
+Standard-Shape von `dukascopy-python` nach Konvertierung in unsere Tick-Form:
+
+| Dukascopy-Spalte | Typ                  | unser Tick-Feld | Bemerkung |
+|---|---|---|---|
+| `timestamp`      | `datetime[ms, UTC]`  | `time`          | UTC, ms-Genauigkeit |
+| `bidPrice`       | `float64`            | `bid`           | snake_case |
+| `askPrice`       | `float64`            | `ask`           | snake_case |
+| `bidVolume`      | `float64`            | `bid_volume`    | Lot-indikativ (~0.0005), **kein echtes Kontrakt-Volumen** |
+| `askVolume`      | `float64`            | `ask_volume`    | siehe oben |
+
+Dukascopy hat **keine Aggressor-Side** → `buy_volume`/`sell_volume` bleiben in 1s-Bars NULL.
+
+### Testing-Konventionen
+
+- **Property-Based Tests via `hypothesis`** sind Pflicht für alles was OHLC oder Volume rechnet (TickAggregator, BarBuilder, Indikatoren). Mathematische Eigenschaften müssen bombenfest sein.
+- **Snapshot-Tests** für Backtest-Ergebnisse: bekannter Datensatz + bekannte Strategie → identisches Resultat. Off-by-one wird sonst nicht entdeckt.
+- **Integration-Tests** laufen gegen echte TimescaleDB (Docker-Compose ist eingerichtet). Skippen automatisch wenn die DB nicht erreichbar ist.
+- **Unit-Tests** spiegeln die Source-Struktur: `src/tradeview/foo/bar.py` → `tests/unit/foo/test_bar.py`.
+
+### CLI-Konventionen
+
+- CLI-Kommandos mit **Click**. Keine eigenen argparse-Lösungen.
+- Output via **structlog** (menschen-lesbar im TTY, JSON wenn gepiped/redirected).
+- **Idempotent wo möglich.** Wenn eine Operation nicht idempotent sein kann, explizit `--force` verlangen.
+
 ## Code-Conventions
 
 ### Python
@@ -49,8 +109,8 @@ GUI (PySide6) → Application (Backtest/Replay) → Domain (Strategy/Indicators)
 - Python 3.12+ Features nutzen (PEP 695 Type Aliases, `type` Statement, etc.)
 - **Vollständige Type Hints** überall. `mypy --strict` muss durchgehen.
 - Public APIs: Docstrings im Google-Style.
-- Keine `print()` in Library-Code — `logging` verwenden.
-- Async-First wo I/O involviert ist.
+- Keine `print()` in Library-Code — `structlog` verwenden (siehe Architektur-Invarianten → Datentypen & Transport).
+- Async-First wo I/O involviert ist (siehe Architektur-Invarianten → Datentypen & Transport).
 
 ### Dateinamen / Struktur
 
