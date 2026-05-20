@@ -1,0 +1,137 @@
+"""Custom candlestick graphics item for pyqtgraph.
+
+pyqtgraph ships no built-in candlestick — every TradingView clone in
+the wild rolls its own. Ours follows the pyqtgraph documentation's
+recommended pattern: subclass `pg.GraphicsObject`, pre-render the
+candles into a `QPicture`, then blit it from `paint()`. That's the
+fastest path because the heavy work happens once per `set_data()`
+rather than once per repaint.
+
+Theme colors come from `tradeview.gui.theme` exclusively — never a
+literal hex string. Bullish (close >= open) uses `colors.bullish`,
+bearish uses `colors.bearish`. The wick is the same colour as the
+body so the chart still reads as "green vs red" at a glance even with
+very small bodies.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pyqtgraph as pg
+from numpy.typing import NDArray
+from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPicture
+
+from tradeview.gui.theme import colors
+
+__all__ = ["CandlestickItem"]
+
+
+class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
+    """Renders OHLC candles. Call `set_data(x, o, h, l, c)` once per
+    data update — the geometry is cached as a `QPicture` until the next
+    call.
+
+    `x` is the time-axis position of each candle, in seconds-since-epoch
+    (float). The candle width is the median gap between consecutive `x`
+    values multiplied by `body_width_ratio`, which keeps spacing right
+    for any timeframe without per-call tuning.
+    """
+
+    def __init__(self, *, body_width_ratio: float = 0.7) -> None:
+        super().__init__()
+        if not 0 < body_width_ratio <= 1:
+            raise ValueError(
+                f"CandlestickItem: body_width_ratio must be in (0, 1], got {body_width_ratio}"
+            )
+        self._ratio = body_width_ratio
+        self._picture: QPicture = QPicture()
+        self._bounds = QRectF()
+        # Pre-build brushes / pens so paint() doesn't allocate.
+        self._brush_bull = QBrush(QColor(colors.bullish))
+        self._brush_bear = QBrush(QColor(colors.bearish))
+        self._pen_bull = QPen(QColor(colors.bullish))
+        self._pen_bear = QPen(QColor(colors.bearish))
+        self._pen_bull.setWidthF(1.0)
+        self._pen_bear.setWidthF(1.0)
+
+    # ─── public API ──────────────────────────────────────────────────
+
+    def set_data(
+        self,
+        x: NDArray[np.float64],
+        open_: NDArray[np.float64],
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        close: NDArray[np.float64],
+    ) -> None:
+        """Replace the rendered candles with the given OHLC arrays.
+
+        All five arrays must have the same length. An empty input
+        clears the item — `paint()` then draws nothing.
+        """
+        n = x.shape[0]
+        if not (open_.shape[0] == high.shape[0] == low.shape[0] == close.shape[0] == n):
+            raise ValueError("CandlestickItem.set_data: array length mismatch")
+
+        self._picture = QPicture()
+        if n == 0:
+            self._bounds = QRectF()
+            self.update()
+            self.informViewBoundsChanged()
+            return
+
+        width = self._candle_width(x)
+        half = width / 2.0
+        painter = QPainter(self._picture)
+        try:
+            for i in range(n):
+                xi = float(x[i])
+                o = float(open_[i])
+                c = float(close[i])
+                h = float(high[i])
+                low_v = float(low[i])
+                if c >= o:
+                    painter.setPen(self._pen_bull)
+                    painter.setBrush(self._brush_bull)
+                else:
+                    painter.setPen(self._pen_bear)
+                    painter.setBrush(self._brush_bear)
+                # Wick.
+                painter.drawLine(QPointF(xi, low_v), QPointF(xi, h))
+                # Body. drawRect with negative height when open > close,
+                # so we always pass a positive rectangle.
+                body_top = max(o, c)
+                body_bottom = min(o, c)
+                painter.drawRect(QRectF(xi - half, body_bottom, width, body_top - body_bottom))
+        finally:
+            painter.end()
+
+        self._bounds = QRectF(
+            float(x.min()) - half,
+            float(low.min()),
+            float(x.max() - x.min()) + width,
+            float(high.max() - low.min()),
+        )
+        self.update()
+        self.informViewBoundsChanged()
+
+    # ─── GraphicsObject overrides ────────────────────────────────────
+
+    def paint(self, painter: QPainter, *_unused: object) -> None:
+        painter.drawPicture(0, 0, self._picture)
+
+    def boundingRect(self) -> QRectF:  # noqa: N802 — Qt API
+        return self._bounds
+
+    # ─── helpers ─────────────────────────────────────────────────────
+
+    def _candle_width(self, x: NDArray[np.float64]) -> float:
+        """Estimate the body width from the median gap between bars."""
+        if x.shape[0] < 2:
+            # Single bar: pick a sensible default that's visible on a
+            # default ViewBox. The chart pane will set its X range
+            # explicitly anyway.
+            return 1.0
+        diffs = np.diff(x)
+        return float(np.median(diffs)) * self._ratio
