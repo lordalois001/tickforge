@@ -45,6 +45,7 @@ dependencies = [
     "river>=0.21",
     "joblib>=1.4",
     "qasync>=0.28.0",
+    "qtawesome>=1.4.2",
 ]
 
 [project.optional-dependencies]
@@ -126,7 +127,7 @@ disallow_untyped_decorators = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*", "qasync.*", "PySide6.*"]
+module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*", "qasync.*", "PySide6.*", "qtawesome.*"]
 ignore_missing_imports = true
 
 # ─── Pytest ────────────────────────────────────────────────────────────────

@@ -18,9 +18,6 @@ from PySide6.QtWidgets import QApplication
 
 from tradeview.data.types import Timeframe
 from tradeview.discovery.registry import DiscoveryResult, Registry
-from tradeview.gui.widgets.strategy_picker import (
-    EMPTY_PLACEHOLDER as STRAT_EMPTY,
-)
 from tradeview.gui.widgets.strategy_picker import StrategyPicker
 from tradeview.gui.widgets.symbol_selector import (
     EMPTY_PLACEHOLDER as SYM_EMPTY,
@@ -107,9 +104,10 @@ def test_timeframe_switch_rejects_invalid(qapp: QApplication) -> None:
 
 def test_strategy_picker_starts_in_empty_state(qapp: QApplication) -> None:
     p = StrategyPicker()
-    assert p.currentText() == STRAT_EMPTY
+    text = p.currentText()
+    assert "No strategies" in text
+    assert "Refresh" in text  # actionable hint as per the empty-state spec
     assert p.isEnabled() is False
-    assert "Drop a Python file" in p.toolTip()
     assert p.current_strategy_name() is None
 
 
@@ -150,7 +148,36 @@ def test_strategy_picker_empty_discovery_returns_to_placeholder(
 ) -> None:
     p = StrategyPicker()
     p.set_discovery_result(DiscoveryResult(), source_dir="/some/dir")
-    assert p.currentText() == STRAT_EMPTY
+    assert "No strategies" in p.currentText()
+    assert "/some/dir" in p.currentText()
     assert p.isEnabled() is False
     assert "/some/dir" in p.toolTip()
     assert p.current_strategy_name() is None
+
+
+def test_strategy_picker_uses_name_attribute_over_class_name(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """A strategy with a human-readable `name` class attribute shows
+    that name in the dropdown, not the raw class name."""
+    sdir = tmp_path / "strategies"
+    sdir.mkdir()
+    (sdir / "human.py").write_text(
+        dedent(
+            """
+            from tradeview.strategy.base import Strategy
+            class HumanReadableStrategy(Strategy):
+                version = "0.1.0"
+                name = "SMA Crossover (20/50)"
+                description = "Long on golden cross, flat on death cross."
+                def on_bar(self, ctx, bar): pass
+            """
+        )
+    )
+    result = Registry().scan(strategies_dir=sdir)
+    p = StrategyPicker()
+    p.set_discovery_result(result, source_dir=str(sdir))
+    assert p.itemText(0) == "SMA Crossover (20/50)"
+    # current_strategy_name returns whatever the dropdown shows — the
+    # human-readable label, not the class identifier.
+    assert p.current_strategy_name() == "SMA Crossover (20/50)"
