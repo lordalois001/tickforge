@@ -16,8 +16,12 @@ list is empty.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QComboBox, QWidget
+import qtawesome as qta
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QComboBox, QCompleter, QLineEdit, QWidget
+
+from tradeview.gui.theme import colors
 
 __all__ = ["SymbolSelector"]
 
@@ -44,6 +48,27 @@ class SymbolSelector(QComboBox):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        # Substring matching so typing "NQ" finds NQ_100 even when the
+        # combo isn't open.
+        self.setCompleter(QCompleter(self))
+        completer = self.completer()
+        if completer is not None:
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        # Search icon inside the line-edit (TradingView-style).
+        line_edit = self.lineEdit()
+        if line_edit is not None:
+            line_edit.setPlaceholderText("Search symbol…")
+            line_edit.setClearButtonEnabled(True)
+            search_action = QAction(self)
+            search_action.setIcon(qta.icon("mdi.magnify", color=colors.text_secondary))
+            line_edit.addAction(search_action, QLineEdit.ActionPosition.LeadingPosition)
+        # Style hook so the global stylesheet can paint this combo as
+        # a search field (different padding / border treatment).
+        self.setProperty("searchField", True)
+
         self._populated = False
         self._show_empty_state()
         self.currentTextChanged.connect(self._on_current_changed)
@@ -67,6 +92,11 @@ class SymbolSelector(QComboBox):
             self.setToolTip("")
             self.addItems(symbols)
             self.setCurrentIndex(0)
+            # Re-seed the completer model so type-ahead picks up the
+            # new symbol list.
+            completer = self.completer()
+            if completer is not None:
+                completer.setModel(self.model())
         finally:
             self.blockSignals(blocker)
         if self._populated:
@@ -85,7 +115,18 @@ class SymbolSelector(QComboBox):
         self.setCurrentIndex(0)
         self.setEnabled(False)
         self.setToolTip(EMPTY_TOOLTIP)
+        # Hide the placeholder from the line-edit so the user just sees
+        # "Search symbol…" with the icon — looks cleaner than a greyed
+        # "No symbols available" inside the field.
+        line_edit = self.lineEdit()
+        if line_edit is not None:
+            line_edit.clear()
 
     def _on_current_changed(self, text: str) -> None:
-        if self._populated and text != EMPTY_PLACEHOLDER:
+        # `text` may transiently be a partial completer match. Only
+        # emit when the value is one of the registered symbols.
+        if self._populated and text != EMPTY_PLACEHOLDER and text in self._known_symbols():
             self.symbolChanged.emit(text)
+
+    def _known_symbols(self) -> set[str]:
+        return {self.itemText(i) for i in range(self.count())}

@@ -30,14 +30,15 @@ def test_construction_yields_expected_widget_tree(qapp: QApplication) -> None:
     win.close()
 
 
-def test_menus_have_required_actions(qapp: QApplication) -> None:
+def test_native_menubar_is_hidden(qapp: QApplication) -> None:
+    """Phase-4-UI hides the native menubar; the same actions now live
+    in the Settings popup off the side toolbar (Quit, Fullscreen,
+    Toggle Volume Pane, About)."""
     win = MainWindow()
-    titles = [a.text() for a in win.menuBar().actions()]
-    # actions() on a QMenuBar returns one action per top-level menu;
-    # text() carries the title with its '&' mnemonic prefix.
-    assert any("File" in t for t in titles)
-    assert any("View" in t for t in titles)
-    assert any("Help" in t for t in titles)
+    assert win.menuBar().isHidden()
+    # The side toolbar exposes its Settings button as the entry point
+    # for those actions.
+    assert win.side_toolbar.settings_button is not None
     win.close()
 
 

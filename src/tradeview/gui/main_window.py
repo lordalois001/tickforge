@@ -42,10 +42,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QSplitter,
     QStatusBar,
-    QToolBar,
     QVBoxLayout,
     QWidget,
 )
@@ -57,9 +55,8 @@ from tradeview.gui.panes.chart_pane import ChartPane
 from tradeview.gui.panes.volume_pane import VolumePane
 from tradeview.gui.theme import colors, fonts
 from tradeview.gui.widgets.parameter_editor import ParameterEditor
-from tradeview.gui.widgets.strategy_picker import StrategyPicker
-from tradeview.gui.widgets.symbol_selector import SymbolSelector
-from tradeview.gui.widgets.timeframe_switch import TimeframeSwitch
+from tradeview.gui.widgets.side_toolbar import SideToolbar
+from tradeview.gui.widgets.top_bar import TopBar
 from tradeview.logging import get_logger
 
 if TYPE_CHECKING:
@@ -93,30 +90,30 @@ class MainWindow(QMainWindow):
         self._current_symbol: str | None = None
         self._current_timeframe: Timeframe = Timeframe.M5
 
-        # ─── toolbar ─────────────────────────────────────────────────
-        toolbar = QToolBar("Main", self)
-        toolbar.setMovable(False)
-        self.addToolBar(toolbar)
+        # ─── top bar + side toolbar ──────────────────────────────────
+        self.top_bar = TopBar()
+        self.side_toolbar = SideToolbar(self)
+        # The side rail is pinned via `addToolBar(LeftToolBarArea, …)`
+        # so QMainWindow handles its placement; the top bar lives in
+        # the central layout so it sits *after* the side rail
+        # horizontally (TradingView ordering).
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.side_toolbar)
+        self.side_toolbar.entryActivated.connect(self.side_toolbar.stub_handler(self))
+        self.side_toolbar.settingsRequested.connect(self._show_settings_menu)
 
-        self.symbol_selector = SymbolSelector()
-        self.timeframe_switch = TimeframeSwitch()
-        self.strategy_picker = StrategyPicker()
-        self.refresh_button = QPushButton("Refresh")
-        toolbar.addWidget(QLabel("Symbol: "))
-        toolbar.addWidget(self.symbol_selector)
-        toolbar.addSeparator()
-        toolbar.addWidget(self.timeframe_switch)
-        toolbar.addSeparator()
-        toolbar.addWidget(QLabel("Strategy: "))
-        toolbar.addWidget(self.strategy_picker)
-        toolbar.addSeparator()
-        toolbar.addWidget(self.refresh_button)
+        # Backwards-compat handles for tests / screenshots that touched
+        # the old attribute names.
+        self.symbol_selector = self.top_bar.symbol_selector
+        self.timeframe_switch = self.top_bar.timeframe_switch
+        self.strategy_picker = self.top_bar.strategy_picker
+        self.refresh_button = self.top_bar.refresh_button
 
         # ─── central layout ──────────────────────────────────────────
         central = QWidget(self)
         central_layout = QVBoxLayout(central)
         central_layout.setContentsMargins(0, 0, 0, 0)
         central_layout.setSpacing(0)
+        central_layout.addWidget(self.top_bar)
 
         self.chart_pane = ChartPane()
         self.volume_pane = VolumePane(link_view=self.chart_pane.view_box)
@@ -158,14 +155,19 @@ class MainWindow(QMainWindow):
         status.addPermanentWidget(self._fps_label)
         self.setStatusBar(status)
 
-        # ─── menu ────────────────────────────────────────────────────
-        self._build_menu()
+        # ─── menu hidden — actions live in the Settings popup ────────
+        self.menuBar().hide()
 
         # ─── wiring ──────────────────────────────────────────────────
-        self.symbol_selector.symbolChanged.connect(self._on_symbol_changed)
-        self.timeframe_switch.timeframeChanged.connect(self._on_timeframe_changed)
-        self.strategy_picker.strategyChanged.connect(self._on_strategy_changed)
-        self.refresh_button.clicked.connect(self._schedule_reload)
+        self.top_bar.symbolChanged.connect(self._on_symbol_changed)
+        self.top_bar.timeframeChanged.connect(self._on_timeframe_changed)
+        self.top_bar.strategyChanged.connect(self._on_strategy_changed)
+        self.top_bar.refreshClicked.connect(self._schedule_reload)
+        # Two icon stubs route to QMessageBox by default. MainWindow
+        # owns the routing so the upcoming Phase-5 panels can hijack
+        # these without touching TopBar.
+        self.top_bar.indicatorsClicked.connect(self._stub_indicators)
+        self.top_bar.testerClicked.connect(self._stub_tester)
 
         # ─── restore persisted geometry / state ──────────────────────
         self._restore_geometry()
@@ -302,28 +304,38 @@ class MainWindow(QMainWindow):
         self.volume_pane.set_data(pl.DataFrame())
         self._range_label.setText(f"Range: —  (no bars for {symbol} {tf.value})")
 
-    def _build_menu(self) -> None:
-        bar = self.menuBar()
-        file_menu = bar.addMenu("&File")
-        quit_action = QAction("&Quit", self)
+    def _show_settings_menu(self) -> None:
+        """Popup menu anchored to the Settings cog in the side rail.
+
+        Hosts the few actions that used to live in the native menubar:
+        toggle the volume pane, toggle fullscreen, show About, quit.
+        Routed through the same callbacks as before so the behaviour
+        is unchanged — only the discovery path moves.
+        """
+        from PySide6.QtWidgets import QMenu  # noqa: PLC0415 — local for laziness
+
+        menu = QMenu(self)
+        toggle_volume = QAction("Show Volume Pane", self, checkable=True)
+        toggle_volume.setChecked(self.volume_pane.isVisible())
+        toggle_volume.toggled.connect(self.volume_pane.setVisible)
+        menu.addAction(toggle_volume)
+        toggle_fs = QAction("Fullscreen", self, checkable=True)
+        toggle_fs.setChecked(self.isFullScreen())
+        toggle_fs.toggled.connect(self._toggle_fullscreen)
+        menu.addAction(toggle_fs)
+        menu.addSeparator()
+        about = QAction("About TradeView", self)
+        about.triggered.connect(self._show_about)
+        menu.addAction(about)
+        menu.addSeparator()
+        quit_action = QAction("Quit", self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
-        file_menu.addAction(quit_action)
-
-        view_menu = bar.addMenu("&View")
-        toggle_volume = QAction("Show &Volume", self, checkable=True)
-        toggle_volume.setChecked(True)
-        toggle_volume.toggled.connect(self.volume_pane.setVisible)
-        view_menu.addAction(toggle_volume)
-        toggle_fs = QAction("&Fullscreen", self, checkable=True)
-        toggle_fs.setShortcut("F11")
-        toggle_fs.toggled.connect(self._toggle_fullscreen)
-        view_menu.addAction(toggle_fs)
-
-        help_menu = bar.addMenu("&Help")
-        about_action = QAction("&About TradeView", self)
-        about_action.triggered.connect(self._show_about)
-        help_menu.addAction(about_action)
+        menu.addAction(quit_action)
+        # Anchor the popup to the bottom-left of the Settings button.
+        settings_btn = self.side_toolbar.settings_button
+        pos = settings_btn.mapToGlobal(settings_btn.rect().topRight())
+        menu.exec(pos)
 
     def _toggle_fullscreen(self, checked: bool) -> None:
         if checked:
@@ -338,6 +350,24 @@ class MainWindow(QMainWindow):
             "<h2>TradeView</h2>"
             "<p>Python TradingView clone — Phase 4 GUI scaffold.</p>"
             "<p>Theme: dark with accent-blue highlights.</p>",
+        )
+
+    def _stub_indicators(self) -> None:
+        QMessageBox.information(
+            self,
+            "Indicators",
+            "The indicator editor is coming in Phase 5.\n\n"
+            "For now, ctx.indicator() works inside strategies — "
+            "see strategies/_test_sma_crossover.py.",
+        )
+
+    def _stub_tester(self) -> None:
+        QMessageBox.information(
+            self,
+            "Strategy Tester",
+            "The strategy tester is coming in Phase 5.\n\n"
+            "For now, run a backtest from Python via "
+            "tradeview.backtest.engine.BacktestEngine.",
         )
 
     # ─── QSettings ──────────────────────────────────────────────────

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from tradeview.data.types import Timeframe
 from tradeview.discovery.registry import DiscoveryResult, Registry
@@ -30,10 +30,16 @@ from tradeview.gui.widgets.timeframe_switch import TimeframeSwitch
 
 def test_symbol_selector_starts_in_empty_state(qapp: QApplication) -> None:
     sel = SymbolSelector()
-    assert sel.currentText() == SYM_EMPTY
+    # The combo is editable; the placeholder lives on the line edit.
+    # The internal item carries the explicit empty-state string so
+    # screen-readers / future code can detect it.
+    assert sel.itemText(0) == SYM_EMPTY
     assert sel.isEnabled() is False
     assert "tradeview symbols add" in sel.toolTip()
     assert sel.current_symbol() is None
+    line_edit = sel.lineEdit()
+    assert line_edit is not None
+    assert line_edit.placeholderText() == "Search symbol…"
 
 
 def test_symbol_selector_populates_and_emits(qapp: QApplication) -> None:
@@ -56,11 +62,34 @@ def test_symbol_selector_user_change_emits(qapp: QApplication) -> None:
     assert received == ["NQ_100"]
 
 
+def test_symbol_selector_is_searchable(qapp: QApplication) -> None:
+    """Editable combo with NoInsert + substring completer means the
+    user can type into the field but partial matches do NOT spawn
+    bogus `symbolChanged` emissions or stick a typo into the list."""
+    sel = SymbolSelector()
+    assert sel.isEditable()
+    assert sel.insertPolicy() == QComboBox.InsertPolicy.NoInsert
+    completer = sel.completer()
+    assert completer is not None
+    sel.set_symbols(["ES", "NQ_100", "EUR_USD"])
+    received: list[str] = []
+    sel.symbolChanged.connect(received.append)
+    line_edit = sel.lineEdit()
+    assert line_edit is not None
+    # Programmatic partial type — does NOT emit because the value
+    # isn't yet one of the known symbols.
+    line_edit.setText("NQ")
+    assert "NQ" not in received
+    # Completing to a known symbol DOES emit.
+    line_edit.setText("NQ_100")
+    assert received[-1] == "NQ_100"
+
+
 def test_symbol_selector_empty_set_returns_to_placeholder(qapp: QApplication) -> None:
     sel = SymbolSelector()
     sel.set_symbols(["ES"])
     sel.set_symbols([])
-    assert sel.currentText() == SYM_EMPTY
+    assert sel.itemText(0) == SYM_EMPTY
     assert sel.isEnabled() is False
     assert sel.current_symbol() is None
 
