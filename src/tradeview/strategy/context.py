@@ -15,7 +15,7 @@ instance state (e.g. cached intermediate computations) stays on `self`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -25,6 +25,7 @@ import structlog
 
 from tradeview.backtest.types import Order, OrderSide, OrderStatus, OrderType, Position
 from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
+from tradeview.indicators.base import Indicator, IndicatorCache
 
 if TYPE_CHECKING:
     from tradeview.backtest.broker import SimulatedBroker
@@ -83,6 +84,14 @@ class StrategyContext(Protocol):
     def log(self) -> structlog.stdlib.BoundLogger: ...
     def state(self) -> dict[str, Any]: ...
 
+    def indicator(
+        self,
+        name: str,
+        *,
+        timeframe: Timeframe | None = None,
+        **params: Any,
+    ) -> Indicator: ...
+
 
 @dataclass(slots=True)
 class BacktestContext:
@@ -95,16 +104,22 @@ class BacktestContext:
     """
 
     broker: SimulatedBroker
+    allowed_timeframes: Sequence[Timeframe] = ()
+    """Timeframes the strategy declared. `ctx.indicator(..., timeframe=tf)`
+    is rejected if `tf` is outside this set. Default empty = any (used by
+    unit tests that don't go through the engine)."""
     _now: datetime = field(init=False, default=datetime.min)
     _history: dict[Timeframe, list[Bar]] = field(init=False, default_factory=dict)
     _last_mark_price: float = field(init=False, default=0.0)
     _state: dict[str, Any] = field(init=False, default_factory=dict)
     _logger: structlog.stdlib.BoundLogger = field(init=False, default=None)  # type: ignore[assignment]
+    _indicator_cache: IndicatorCache = field(init=False, default=None)  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         # Bind the logger to the symbol so every strategy log line carries
         # which run / which instrument it came from.
         self._logger = structlog.get_logger("strategy").bind(symbol=self.broker.symbol)
+        self._indicator_cache = IndicatorCache(symbol=self.broker.symbol)
 
     # ─── engine-internal hooks (not part of StrategyContext) ─────────────
 
@@ -270,6 +285,54 @@ class BacktestContext:
         Phase-5 replay can correlate strategy events with the bar timeline.
         """
         return self._logger
+
+    def indicator(
+        self,
+        name: str,
+        *,
+        timeframe: Timeframe | None = None,
+        **params: Any,
+    ) -> Indicator:
+        """Get (or create + cache) an indicator instance.
+
+        `timeframe` defaults to the first declared timeframe; explicit
+        values must be inside `strategy.timeframes` or this raises
+        `ValueError` (per the strict multi-timeframe rule in
+        `docs/strategy-guide.md`).
+        """
+        if timeframe is None:
+            if not self.allowed_timeframes:
+                raise ValueError(
+                    "ctx.indicator: no default timeframe available - "
+                    "the context was constructed without `allowed_timeframes`"
+                )
+            timeframe = self.allowed_timeframes[0]
+        elif self.allowed_timeframes and timeframe not in self.allowed_timeframes:
+            raise ValueError(
+                f"ctx.indicator: timeframe {timeframe.value!r} is not declared "
+                f"in Strategy.timeframes "
+                f"({[t.value for t in self.allowed_timeframes]!r})"
+            )
+        # Lazy-prewarm: if this indicator is being instantiated mid-run,
+        # replay the bars we've already seen on its timeframe through it
+        # so its value reflects history exactly as if it had been live
+        # since on_start. Strategies wanting deeper warm-up still declare
+        # `warmup_bars`; this only fills the gap up to "now".
+        cache_key = (name, frozenset(params.items()), timeframe)
+        is_new = cache_key not in self._indicator_cache
+        inst = self._indicator_cache.get(name, timeframe=timeframe, **params)
+        if is_new:
+            # Replay only into the freshly created instance so existing
+            # cached indicators aren't double-fed.
+            for past_bar in self._history.get(timeframe, []):
+                inst.update(past_bar)
+        return inst
+
+    @property
+    def indicator_cache(self) -> IndicatorCache:
+        """Engine-internal hook so the engine can call `update_for_bar`
+        on every closed bar. Strategies should not use this directly."""
+        return self._indicator_cache
 
     def state(self) -> dict[str, Any]:
         """Strategy-scoped persistent dict.

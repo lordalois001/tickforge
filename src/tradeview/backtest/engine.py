@@ -111,7 +111,7 @@ class BacktestEngine:
             close_open_positions_at_end=close_open_positions_at_end,
         )
 
-    def run_with_bars(
+    def run_with_bars(  # noqa: PLR0912, PLR0915
         self,
         strategy: Strategy,
         bars: Sequence[Bar],
@@ -144,7 +144,7 @@ class BacktestEngine:
             initial_cash=initial_cash,
             commission=commission_model,
         )
-        ctx = BacktestContext(broker=broker)
+        ctx = BacktestContext(broker=broker, allowed_timeframes=tuple(strategy.timeframes))
         event_log = EventLog()
         builders: dict[Timeframe, BarBuilder] = {
             tf: BarBuilder(symbol=symbol_info.symbol, timeframe=tf) for tf in strategy.timeframes
@@ -154,12 +154,23 @@ class BacktestEngine:
         equity_times: list[datetime] = []
         equity_values: list[float] = []
 
-        # Strategy.on_start — runs before any bar. Clock is the start of the
-        # first bar (or epoch if no bars).
-        if bars:
-            ctx.set_clock(bars[0].time)
-            ctx.set_mark_price(bars[0].open)
-        strategy.on_start(ctx)
+        # Optional warm-up: run the engine internals (matching is no-op since
+        # nothing is pending, builders absorb bars, equity snapshots happen)
+        # without firing any strategy callback for the first `warmup_bars`
+        # *higher-TF callbacks*. We count callbacks-of-the-first-declared-TF
+        # since that's what `Strategy.warmup_bars` documents.
+        warmup_tf = strategy.timeframes[0] if strategy.timeframes else None
+        warmup_remaining = strategy.warmup_bars
+
+        # Strategy.on_start - runs after any warmup, before live callbacks.
+        # If warmup_bars == 0, this fires right at the start of the run.
+        on_start_fired = False
+        if warmup_remaining == 0:
+            if bars:
+                ctx.set_clock(bars[0].time)
+                ctx.set_mark_price(bars[0].open)
+            strategy.on_start(ctx)
+            on_start_fired = True
 
         for s1_bar in bars:
             ctx.set_clock(s1_bar.time)
@@ -200,7 +211,9 @@ class BacktestEngine:
                     commission=commission_charged,
                     slippage=raw.slippage,
                 )
-                broker.apply_fill(fill)
+                prev_qty = broker.position.qty
+                trade = broker.apply_fill(fill)
+                new_qty = broker.position.qty
                 event_log.order_filled(
                     fill.time,
                     {
@@ -212,6 +225,18 @@ class BacktestEngine:
                         "slippage": fill.slippage,
                     },
                 )
+                # Strategy.on_fill — skipped during warmup. Reversals are
+                # split into two callbacks: (closing-fill, trade) then
+                # (opening-fill, None), per the Phase-3 spec.
+                if on_start_fired:
+                    _fire_on_fill(
+                        strategy=strategy,
+                        ctx=ctx,
+                        fill=fill,
+                        trade=trade,
+                        prev_qty=prev_qty,
+                        new_qty=new_qty,
+                    )
 
             # 2. Push bar through higher-TF builders.
             closed_bars: list[Bar] = []
@@ -229,6 +254,9 @@ class BacktestEngine:
                 ctx.set_clock(callback_time)
                 ctx.set_mark_price(closed.close)
                 ctx.record_bar(closed)
+                # Update indicator cache for every closed higher-TF bar,
+                # regardless of warmup state — that's the point of warmup.
+                ctx.indicator_cache.update_for_bar(closed)
                 event_log.bar_close(
                     callback_time,
                     {
@@ -240,6 +268,15 @@ class BacktestEngine:
                         "close": closed.close,
                     },
                 )
+                # Warmup countdown: only bars of the strategy's first
+                # declared timeframe count down `warmup_remaining`.
+                if not on_start_fired:
+                    if warmup_tf is not None and closed.timeframe is warmup_tf:
+                        warmup_remaining -= 1
+                        if warmup_remaining <= 0:
+                            strategy.on_start(ctx)
+                            on_start_fired = True
+                    continue
                 strategy.on_bar(ctx, closed)
 
             # 3. Equity snapshot at the close of this 1s bar.
@@ -252,8 +289,11 @@ class BacktestEngine:
             last_close = bars[-1].close if bars else 0.0
             _force_flatten(broker, last_close, event_log, bars[-1].time if bars else datetime.min)
 
-        # on_stop after the loop. Clock stays at the close of the last bar.
-        strategy.on_stop(ctx)
+        # on_stop pairs with on_start; if warmup never completed (bar
+        # sequence shorter than warmup_bars callbacks of the primary TF),
+        # neither fires — the strategy didn't get to "see" the run.
+        if on_start_fired:
+            strategy.on_stop(ctx)
 
         equity_curve = pl.DataFrame(
             {"time": equity_times, "equity": equity_values},
@@ -287,6 +327,50 @@ def _fill_priority(broker: SimulatedBroker, order_id: int) -> int:
     if o is None:
         return 99
     return _FILL_PRIORITY.get(o.type, 99)
+
+
+def _fire_on_fill(
+    *,
+    strategy: Strategy,
+    ctx: BacktestContext,
+    fill: Fill,
+    trade: Trade | None,
+    prev_qty: int,
+    new_qty: int,
+) -> None:
+    """Dispatch `Strategy.on_fill`. Reversals (position flipped sign in a
+    single fill) are split into two callbacks: a closing fill carrying the
+    Trade, followed by an opening fill with trade=None. Other fills fire
+    exactly once with the raw `fill` and `trade`."""
+    is_reversal = prev_qty != 0 and new_qty != 0 and (prev_qty > 0) != (new_qty > 0)
+    if not is_reversal:
+        strategy.on_fill(ctx, fill, trade)
+        return
+
+    close_qty = abs(prev_qty)
+    open_qty = fill.qty - close_qty
+    close_fill = Fill(
+        order_id=fill.order_id,
+        time=fill.time,
+        symbol=fill.symbol,
+        side=fill.side,
+        qty=close_qty,
+        price=fill.price,
+        commission=fill.commission,
+        slippage=fill.slippage,
+    )
+    open_fill = Fill(
+        order_id=fill.order_id,
+        time=fill.time,
+        symbol=fill.symbol,
+        side=fill.side,
+        qty=open_qty,
+        price=fill.price,
+        commission=0.0,
+        slippage=fill.slippage,
+    )
+    strategy.on_fill(ctx, close_fill, trade)
+    strategy.on_fill(ctx, open_fill, None)
 
 
 def _compute_metrics(
