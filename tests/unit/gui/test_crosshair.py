@@ -76,8 +76,9 @@ def test_format_ohlc_renders_compact_oneliner() -> None:
     s = format_ohlc(rec)
     assert "2024-03-04 09:30:15" in s
     assert "O" in s and "H" in s and "L" in s and "C" in s and "V" in s
-    # Mono alignment shouldn't break.
-    assert "18000.2500" in s
+    # Phase-4-UI restyle: 2-decimal prices + K/M-suffix volume.
+    assert "18000.25" in s
+    assert "1.5K" in s
 
 
 def test_format_ohlc_without_volume() -> None:

@@ -121,21 +121,21 @@ class ChartPane(QWidget):
         self._plot_item.addItem(self._current_price, ignoreBounds=True)
         self._current_price.hide()
 
-        # OHLC info label, top-left of the plot. Lives as a child of
-        # the plot widget so it scrolls/pans correctly (Qt-side
-        # positioning, not view-coords).
+        # OHLC info box. Lives as a child of the plot widget so its
+        # Qt-side position is independent of the chart's view-coords.
+        # Reposition logic in `resizeEvent` keeps it pinned top-centre.
         self._ohlc_label = QLabel("", parent=self._plot_widget)
         self._ohlc_label.setStyleSheet(
             f"""
-            color: {colors.text_secondary};
+            color: {colors.text_primary};
             background: {colors.bg_elevated};
-            padding: 4px 8px;
-            border: 1px solid {colors.border_subtle};
+            padding: 6px 12px;
+            border: 1px solid {colors.border_accent};
+            border-radius: 4px;
             font-family: "{fonts.mono.family}";
             font-size: {fonts.mono.size_px}px;
             """
         )
-        self._ohlc_label.move(8, 8)
         self._ohlc_label.hide()
         self._crosshair.on_hover = self._on_hover
 
@@ -232,10 +232,12 @@ class ChartPane(QWidget):
         self._empty_label.move(x, y)
 
     def resizeEvent(self, event: object) -> None:  # noqa: N802 — Qt API
-        # Re-center the empty label on every resize so it stays in the
-        # middle of the chart area as the window grows/shrinks.
+        # Re-center both overlays on every resize so they stay anchored
+        # as the window grows/shrinks.
         if not self._empty_label.isHidden():
             self._reposition_empty_label()
+        if not self._ohlc_label.isHidden():
+            self._reposition_ohlc_label()
         super().resizeEvent(event)  # type: ignore[arg-type]
 
     def _on_hover(self, rec: OHLCRecord | None) -> None:
@@ -244,7 +246,16 @@ class ChartPane(QWidget):
             return
         self._ohlc_label.setText(format_ohlc(rec))
         self._ohlc_label.adjustSize()
+        self._reposition_ohlc_label()
         self._ohlc_label.show()
+        self._ohlc_label.raise_()
+
+    def _reposition_ohlc_label(self) -> None:
+        """Pin the OHLC info box to the top-centre of the plot widget."""
+        pw = self._plot_widget.size()
+        lbl = self._ohlc_label.sizeHint()
+        x = max(8, (pw.width() - lbl.width()) // 2)
+        self._ohlc_label.move(x, 8)
 
     @staticmethod
     def _times_at(

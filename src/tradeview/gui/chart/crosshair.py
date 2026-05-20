@@ -19,9 +19,10 @@ from datetime import UTC, datetime
 import numpy as np
 import pyqtgraph as pg
 from numpy.typing import NDArray
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor
 
+from tradeview.gui.chart.volume_item import format_volume_compact
 from tradeview.gui.theme import colors
 
 __all__ = ["Crosshair", "OHLCRecord"]
@@ -55,9 +56,17 @@ class OHLCRecord:
 
 
 def _make_pen(color_hex: str, *, alpha: float, width: float = 1.0) -> pg.mkPen:
+    """Thin dashed accent pen for the crosshair lines.
+
+    1px width, dashed, alpha 0.6 — reads as a guide rather than a
+    feature. Cosmetic=True keeps the pen 1px on all DPRs.
+    """
     qc = QColor(color_hex)
     qc.setAlphaF(alpha)
-    return pg.mkPen(qc, width=width)
+    pen = pg.mkPen(qc, width=width)
+    pen.setStyle(Qt.PenStyle.DashLine)
+    pen.setCosmetic(True)
+    return pen
 
 
 class Crosshair:
@@ -74,8 +83,8 @@ class Crosshair:
     def __init__(self, plot: pg.PlotItem) -> None:
         self._plot = plot
         accent = colors.accent_primary
-        self._vline = pg.InfiniteLine(angle=90, movable=False, pen=_make_pen(accent, alpha=0.5))
-        self._hline = pg.InfiniteLine(angle=0, movable=False, pen=_make_pen(accent, alpha=0.5))
+        self._vline = pg.InfiniteLine(angle=90, movable=False, pen=_make_pen(accent, alpha=0.6))
+        self._hline = pg.InfiniteLine(angle=0, movable=False, pen=_make_pen(accent, alpha=0.6))
         # The crosshair lines should not contribute to autoRange computation
         # (otherwise the Y-axis snaps to the cursor line's position).
         self._vline.setZValue(10)
@@ -161,20 +170,23 @@ class Crosshair:
 
 
 def format_ohlc(record: OHLCRecord) -> str:
-    """Compact one-line OHLC string for the info overlay.
+    """Single-line OHLC[V] string for the info overlay.
 
-    Uses the theme's monospace font convention — the actual font is
-    applied by the consuming QLabel. We just produce the string so the
-    same formatter works in tests without a Qt scene.
+    Tighter than Phase 4: no leading whitespace, two-space separator,
+    volume routed through `format_volume_compact` ("47.5K", "1.2M")
+    so it matches the volume-pane axis labels.
+
+    Returns the string so this stays test-friendly without Qt; the
+    host QLabel applies the mono font and rounded-border style.
     """
     ts = record.time.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
     parts = [
-        f"  {ts}",
-        f"O {record.open:>10.4f}",
-        f"H {record.high:>10.4f}",
-        f"L {record.low:>10.4f}",
-        f"C {record.close:>10.4f}",
+        ts,
+        f"O {record.open:.2f}",
+        f"H {record.high:.2f}",
+        f"L {record.low:.2f}",
+        f"C {record.close:.2f}",
     ]
     if record.volume is not None:
-        parts.append(f"V {record.volume:>12.2f}")
-    return "   ".join(parts)
+        parts.append(f"V {format_volume_compact(record.volume)}")
+    return "  ".join(parts)
