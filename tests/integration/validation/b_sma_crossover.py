@@ -35,6 +35,7 @@ SLOW = 50
 
 
 class SmaCrossover(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M5,)
 
     def __init__(self) -> None:

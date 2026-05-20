@@ -54,6 +54,7 @@ def _bars(n: int) -> list[Bar]:
 
 
 class _Recording(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self, check: Callable[[StrategyContext, Bar], None]) -> None:

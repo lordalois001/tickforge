@@ -1,29 +1,31 @@
 """StrategyContext Protocol + BacktestContext concrete implementation.
 
-The context is the **only** API a strategy uses to interact with the world.
-It exposes a read view (now, history, current_bar) and a write view (place
-orders, cancel, inspect position / cash / equity). Crucially the context
-does NOT carry a reference to `BarRepository` or any other DB primitive —
-look-ahead is structurally impossible because there is no pathway from the
-strategy to data that hasn't been observed yet.
+The context is the **only** surface a strategy uses to interact with the
+world. It exposes a read view (now, history, current_bar, last_bar) and a
+write view (place orders, cancel, inspect position / cash / equity).
+Crucially the context does NOT carry a reference to `BarRepository` or any
+other DB primitive — look-ahead is structurally impossible because there
+is no pathway from the strategy to data that hasn't been observed yet.
 
-`history(tf, n)` returns up to the last `n` closed bars of timeframe `tf`,
-ending strictly before `now`. The engine maintains per-TF history buffers
-and appends bars as they close, so the natural append-only structure gives
-the right answer without needing explicit clamping.
+Per CLAUDE.md → state vs self: `ctx.state()` returns a dict that is
+persistent across `on_bar` calls and serialisable for Phase-5 replay
+snapshots. Strategies should put replay-relevant state there. Ephemeral
+instance state (e.g. cached intermediate computations) stays on `self`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import polars as pl
+import structlog
 
-from tradeview.backtest.types import OrderSide, OrderType, Position
+from tradeview.backtest.types import Order, OrderSide, OrderStatus, OrderType, Position
 from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
+from tradeview.indicators.base import Indicator, IndicatorCache
 
 if TYPE_CHECKING:
     from tradeview.backtest.broker import SimulatedBroker
@@ -38,8 +40,10 @@ class StrategyContext(Protocol):
     @property
     def now(self) -> datetime: ...
 
+    def symbol(self) -> str: ...
     def history(self, timeframe: Timeframe, n: int) -> pl.DataFrame: ...
     def current_bar(self, timeframe: Timeframe) -> Bar | None: ...
+    def last_bar(self, timeframe: Timeframe, n: int = 0) -> Bar | None: ...
 
     def buy(
         self,
@@ -68,26 +72,54 @@ class StrategyContext(Protocol):
         target_price: float,
     ) -> int: ...
 
+    def close_position(self) -> int | None: ...
     def cancel(self, order_id: int) -> None: ...
+    def cancel_all(self) -> int: ...
 
     def position(self) -> Position: ...
+    def open_orders(self) -> list[Order]: ...
     def cash(self) -> float: ...
     def equity(self) -> float: ...
+
+    def log(self) -> structlog.stdlib.BoundLogger: ...
+    def state(self) -> dict[str, Any]: ...
+
+    def indicator(
+        self,
+        name: str,
+        *,
+        timeframe: Timeframe | None = None,
+        **params: Any,
+    ) -> Indicator: ...
 
 
 @dataclass(slots=True)
 class BacktestContext:
     """Concrete `StrategyContext` for the backtest engine.
 
-    The engine owns this object and mutates `_now` and `_history` as the
-    event-loop advances. The strategy receives it via `on_bar(ctx, ...)`
-    and sees a coherent snapshot at the moment of the callback.
+    The engine owns this object and mutates `_now`, `_history`, and the
+    mark price as the event-loop advances. The strategy receives it via
+    `on_bar(ctx, ...)` and sees a coherent snapshot at the moment of the
+    callback.
     """
 
     broker: SimulatedBroker
+    allowed_timeframes: Sequence[Timeframe] = ()
+    """Timeframes the strategy declared. `ctx.indicator(..., timeframe=tf)`
+    is rejected if `tf` is outside this set. Default empty = any (used by
+    unit tests that don't go through the engine)."""
     _now: datetime = field(init=False, default=datetime.min)
     _history: dict[Timeframe, list[Bar]] = field(init=False, default_factory=dict)
     _last_mark_price: float = field(init=False, default=0.0)
+    _state: dict[str, Any] = field(init=False, default_factory=dict)
+    _logger: structlog.stdlib.BoundLogger = field(init=False, default=None)  # type: ignore[assignment]
+    _indicator_cache: IndicatorCache = field(init=False, default=None)  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        # Bind the logger to the symbol so every strategy log line carries
+        # which run / which instrument it came from.
+        self._logger = structlog.get_logger("strategy").bind(symbol=self.broker.symbol)
+        self._indicator_cache = IndicatorCache(symbol=self.broker.symbol)
 
     # ─── engine-internal hooks (not part of StrategyContext) ─────────────
 
@@ -113,11 +145,14 @@ class BacktestContext:
     def now(self) -> datetime:
         return self._now
 
+    def symbol(self) -> str:
+        return self.broker.symbol
+
     def history(self, timeframe: Timeframe, n: int) -> pl.DataFrame:
         """Last `n` closed bars of `timeframe`, ending strictly before `now`.
 
         `n` is capped by what's been observed so far in this run; asking for
-        more returns fewer.
+        more returns fewer. Non-positive `n` returns an empty frame.
         """
         if n <= 0:
             return pl.DataFrame(schema=BAR_SCHEMA)
@@ -128,8 +163,20 @@ class BacktestContext:
         return _bars_to_df(tail)
 
     def current_bar(self, timeframe: Timeframe) -> Bar | None:
+        """Alias for `last_bar(tf, n=0)`. The most recent CLOSED bar."""
+        return self.last_bar(timeframe, n=0)
+
+    def last_bar(self, timeframe: Timeframe, n: int = 0) -> Bar | None:
+        """The n-th-most-recent closed bar (n=0 is the latest one).
+
+        Returns None if fewer than `n+1` bars of that timeframe have been
+        observed.
+        """
         bars = self._history.get(timeframe, [])
-        return bars[-1] if bars else None
+        idx = -1 - n
+        if -idx > len(bars):
+            return None
+        return bars[idx]
 
     # ─── StrategyContext: order placement ────────────────────────────────
 
@@ -185,17 +232,118 @@ class BacktestContext:
             target_price=target_price,
         )
 
+    def close_position(self) -> int | None:
+        """Submit a market order that flattens the current position.
+
+        Returns the order id (eligible to match next 1s bar) or `None` if
+        the position is already flat.
+        """
+        pos = self.broker.position
+        if pos.is_flat():
+            return None
+        # Long → sell; short → buy.
+        if pos.qty > 0:
+            return self.sell(qty=pos.qty)
+        return self.buy(qty=-pos.qty)
+
     def cancel(self, order_id: int) -> None:
         self.broker.cancel(order_id)
 
+    def cancel_all(self) -> int:
+        """Cancel every currently-PENDING order placed by this strategy.
+
+        Returns the number of orders cancelled. INACTIVE bracket children
+        of cancelled parents cascade automatically (see broker.cancel).
+        """
+        ids = [o.id for o in self.broker.pending_orders]
+        for oid in ids:
+            self.broker.cancel(oid)
+        return len(ids)
+
+    # ─── StrategyContext: state read ─────────────────────────────────────
+
     def position(self) -> Position:
         return self.broker.position
+
+    def open_orders(self) -> list[Order]:
+        """Currently-PENDING orders. INACTIVE bracket children NOT here
+        (consistent with broker.pending_orders)."""
+        return [o for o in self.broker.pending_orders if o.status is OrderStatus.PENDING]
 
     def cash(self) -> float:
         return self.broker.cash
 
     def equity(self) -> float:
         return self.broker.equity(mark_price=self._last_mark_price)
+
+    # ─── StrategyContext: misc ───────────────────────────────────────────
+
+    def log(self) -> structlog.stdlib.BoundLogger:
+        """Return a structlog logger bound to this strategy / symbol.
+
+        Use `ctx.log().info("event_name", key=val)` from strategy code so
+        Phase-5 replay can correlate strategy events with the bar timeline.
+        """
+        return self._logger
+
+    def indicator(
+        self,
+        name: str,
+        *,
+        timeframe: Timeframe | None = None,
+        **params: Any,
+    ) -> Indicator:
+        """Get (or create + cache) an indicator instance.
+
+        `timeframe` defaults to the first declared timeframe; explicit
+        values must be inside `strategy.timeframes` or this raises
+        `ValueError` (per the strict multi-timeframe rule in
+        `docs/strategy-guide.md`).
+        """
+        if timeframe is None:
+            if not self.allowed_timeframes:
+                raise ValueError(
+                    "ctx.indicator: no default timeframe available - "
+                    "the context was constructed without `allowed_timeframes`"
+                )
+            timeframe = self.allowed_timeframes[0]
+        elif self.allowed_timeframes and timeframe not in self.allowed_timeframes:
+            raise ValueError(
+                f"ctx.indicator: timeframe {timeframe.value!r} is not declared "
+                f"in Strategy.timeframes "
+                f"({[t.value for t in self.allowed_timeframes]!r})"
+            )
+        # Lazy-prewarm: if this indicator is being instantiated mid-run,
+        # replay the bars we've already seen on its timeframe through it
+        # so its value reflects history exactly as if it had been live
+        # since on_start. Strategies wanting deeper warm-up still declare
+        # `warmup_bars`; this only fills the gap up to "now".
+        cache_key = (name, frozenset(params.items()), timeframe)
+        is_new = cache_key not in self._indicator_cache
+        inst = self._indicator_cache.get(name, timeframe=timeframe, **params)
+        if is_new:
+            # Replay only into the freshly created instance so existing
+            # cached indicators aren't double-fed.
+            for past_bar in self._history.get(timeframe, []):
+                inst.update(past_bar)
+        return inst
+
+    @property
+    def indicator_cache(self) -> IndicatorCache:
+        """Engine-internal hook so the engine can call `update_for_bar`
+        on every closed bar. Strategies should not use this directly."""
+        return self._indicator_cache
+
+    def state(self) -> dict[str, Any]:
+        """Strategy-scoped persistent dict.
+
+        Persists across `on_bar` calls within a single run; is reset by the
+        engine at the start of every new run. Phase-5 replay serialises
+        snapshots of this dict alongside the EventLog, which is why we
+        keep it on the context (not `self`) — see CLAUDE.md
+        → "state() vs self.foo" in the strategy guide.
+        """
+        return self._state
 
 
 def _bars_to_df(bars: list[Bar]) -> pl.DataFrame:

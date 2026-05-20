@@ -69,6 +69,7 @@ def _bar_sequence(draw: st.DrawFn) -> list[Bar]:
 class _BuyOnFirstM1Then(Strategy):
     """Goes long on the first M1 callback, then never trades again."""
 
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self) -> None:
@@ -84,6 +85,7 @@ class _BuyOnFirstM1ThenClone(Strategy):
     """Exactly the same logic as _BuyOnFirstM1Then but a different class —
     used for the bit-identical-across-classes determinism check."""
 
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self) -> None:

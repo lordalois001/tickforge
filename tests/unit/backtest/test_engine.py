@@ -54,6 +54,8 @@ def _bars(n: int, *, start_price: float = 100.0) -> list[Bar]:
 
 
 class _NoOpStrategy(Strategy):
+    version = "0.1.0"
+
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
         pass
 
@@ -85,6 +87,7 @@ def test_run_with_bars_no_strategy_action_produces_flat_equity_curve() -> None:
 
 
 class _S1Strategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.S1,)
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
@@ -97,10 +100,12 @@ def test_engine_rejects_s1_in_strategy_timeframes() -> None:
         engine.run_with_bars(_S1Strategy(), bars=_bars(5), symbol_info=_info())
 
 
-# ─── on_start / on_end fire exactly once ───────────────────────────────────
+# ─── on_start / on_stop fire exactly once ───────────────────────────────────
 
 
 class _LifecycleStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.start_count = 0
         self.end_count = 0
@@ -109,14 +114,14 @@ class _LifecycleStrategy(Strategy):
     def on_start(self, ctx: StrategyContext) -> None:
         self.start_count += 1
 
-    def on_end(self, ctx: StrategyContext) -> None:
+    def on_stop(self, ctx: StrategyContext) -> None:
         self.end_count += 1
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
         self.bar_count += 1
 
 
-def test_on_start_and_on_end_each_fire_once() -> None:
+def test_on_start_and_on_stop_each_fire_once() -> None:
     engine = BacktestEngine()
     strategy = _LifecycleStrategy()
     bars = _bars(180)  # 3 minutes → 3 M1 callbacks (after t=60, 120, 180)
@@ -134,6 +139,8 @@ def test_on_start_and_on_end_each_fire_once() -> None:
 
 
 class _RecordingStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.placed_at: list[datetime] = []
 
@@ -178,6 +185,8 @@ def test_equity_curve_has_one_snapshot_per_1s_bar() -> None:
 
 
 class _OpenOneAndHoldStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.placed = False
 
@@ -256,6 +265,7 @@ def test_same_strategy_class_two_runs_produce_identical_results() -> None:
 
 
 class _HistoryReadingStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self) -> None:
@@ -283,6 +293,8 @@ def test_sell_creates_short_position() -> None:
     engine = BacktestEngine()
 
     class _ShortOnce(Strategy):
+        version = "0.1.0"
+
         def __init__(self) -> None:
             self.placed = False
 
@@ -302,3 +314,156 @@ def test_sell_creates_short_position() -> None:
 def test_buy_side_is_buy_enum() -> None:
     """Just keep OrderSide imported and referenced for clarity."""
     assert OrderSide.BUY.value == "buy"
+
+
+# ─── Phase-3: warmup_bars ──────────────────────────────────────────────────
+
+
+class _WarmupRecorder(Strategy):
+    version = "0.1.0"
+    warmup_bars = 2
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, datetime]] = []
+
+    def on_start(self, ctx: StrategyContext) -> None:
+        self.events.append(("start", ctx.now))
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        self.events.append(("bar", ctx.now))
+
+    def on_stop(self, ctx: StrategyContext) -> None:
+        self.events.append(("stop", ctx.now))
+
+
+def test_warmup_bars_delays_on_start_and_first_on_bar() -> None:
+    """With warmup_bars=2 on a strategy whose primary TF is M1, neither
+    on_start nor on_bar fires before the 2nd M1 callback. After the 2nd
+    M1 close, on_start fires once; subsequent M1 closes fire on_bar."""
+    engine = BacktestEngine()
+    strategy = _WarmupRecorder()
+    # 300 s1 bars (t=0..299) → 4 M1 callbacks at the close of each M1 bucket,
+    # which happens when the FIRST s1_bar of the next bucket arrives. So
+    # closes occur at t=60, 120, 180, 240.
+    bars = _bars(300)
+    engine.run_with_bars(strategy, bars=bars, symbol_info=_info())
+    # First two M1 closes consumed by warmup. Then start, then 2 bars
+    # (3rd and 4th M1 close), then stop.
+    types = [e[0] for e in strategy.events]
+    assert types == ["start", "bar", "bar", "stop"]
+
+
+def test_warmup_not_completed_means_no_on_start_no_on_stop() -> None:
+    engine = BacktestEngine()
+    strategy = _WarmupRecorder()  # warmup_bars=2
+    # 100 s1 bars → only 1 M1 callback at t=60. Warmup never completes.
+    bars = _bars(100)
+    engine.run_with_bars(strategy, bars=bars, symbol_info=_info())
+    assert strategy.events == []
+
+
+# ─── Phase-3: indicator-cache wiring ───────────────────────────────────────
+
+
+class _SMAReader(Strategy):
+    version = "0.1.0"
+    timeframes = (Timeframe.M1,)
+
+    def __init__(self) -> None:
+        self.values_seen: list[float | None] = []
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        sma = ctx.indicator("sma", period=2)
+        self.values_seen.append(sma.value)
+
+
+def test_indicator_cache_updates_each_bar() -> None:
+    engine = BacktestEngine()
+    strategy = _SMAReader()
+    bars = _bars(180)  # 3 M1 closes (at t=60, 120, 180? — last may not close).
+    engine.run_with_bars(strategy, bars=bars, symbol_info=_info())
+    # First M1 close: SMA(period=2) has 1 sample → None.
+    # Second M1 close: 2 samples → numeric value.
+    assert strategy.values_seen[0] is None
+    assert strategy.values_seen[1] is not None
+
+
+# ─── Phase-3: on_fill callback ─────────────────────────────────────────────
+
+
+class _FillRecorder(Strategy):
+    version = "0.1.0"
+
+    def __init__(self) -> None:
+        self.fills: list[tuple[int, float, OrderSide]] = []
+        self.placed = False
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        if not self.placed:
+            ctx.buy(qty=1)
+            self.placed = True
+
+    def on_fill(self, ctx: StrategyContext, fill, trade) -> None:  # type: ignore[no-untyped-def]
+        self.fills.append((fill.qty, fill.price, fill.side))
+
+
+def test_on_fill_fires_after_apply_fill() -> None:
+    engine = BacktestEngine()
+    strategy = _FillRecorder()
+    engine.run_with_bars(strategy, bars=_bars(180), symbol_info=_info())
+    assert len(strategy.fills) == 1
+    qty, _price, side = strategy.fills[0]
+    assert qty == 1
+    assert side is OrderSide.BUY
+
+
+class _ReversalStrategy(Strategy):
+    version = "0.1.0"
+
+    def __init__(self) -> None:
+        self.long_done = False
+        self.reverse_done = False
+        self.fills: list[tuple[OrderSide, int]] = []
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        if not self.long_done:
+            ctx.buy(qty=1)
+            self.long_done = True
+        elif not self.reverse_done and ctx.position().qty == 1:
+            # Reverse: sell 2 → close +1, open -1
+            ctx.sell(qty=2)
+            self.reverse_done = True
+
+    def on_fill(self, ctx: StrategyContext, fill, trade) -> None:  # type: ignore[no-untyped-def]
+        self.fills.append((fill.side, fill.qty))
+
+
+def test_on_fill_reversal_is_split_into_two_calls() -> None:
+    """A 2-lot sell while long 1 reverses to short 1: spec requires two
+    on_fill calls — close (qty=1) then open (qty=1)."""
+    engine = BacktestEngine()
+    strategy = _ReversalStrategy()
+    engine.run_with_bars(strategy, bars=_bars(360), symbol_info=_info())
+    # First fill: open long (qty=1). Then reversal split: sell-close 1,
+    # then sell-open 1.
+    assert strategy.fills == [
+        (OrderSide.BUY, 1),
+        (OrderSide.SELL, 1),
+        (OrderSide.SELL, 1),
+    ]
+
+
+def test_indicator_rejects_undeclared_timeframe() -> None:
+    """A strategy that asks for an indicator on a timeframe outside its
+    declared `timeframes` raises ValueError per the strict multi-TF rule."""
+
+    class _BadStrategy(Strategy):
+        version = "0.1.0"
+        timeframes = (Timeframe.M1,)
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            ctx.indicator("sma", period=2, timeframe=Timeframe.M5)
+
+    engine = BacktestEngine()
+    with pytest.raises(ValueError, match="not declared"):
+        engine.run_with_bars(_BadStrategy(), bars=_bars(180), symbol_info=_info())
