@@ -72,6 +72,16 @@ class BarRepository:
 
     # ─── core read API ──────────────────────────────────────────────────────
 
+    async def list_symbols(self) -> list[str]:
+        """Return every registered canonical symbol, alphabetically sorted.
+
+        Empty list if no symbols are registered yet. Used by the GUI's
+        symbol selector to populate its dropdown.
+        """
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch("SELECT symbol FROM symbols ORDER BY symbol")
+        return [row["symbol"] for row in rows]
+
     async def resolve_symbol_id(self, symbol: str) -> int:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow("SELECT id FROM symbols WHERE symbol = $1", symbol)
