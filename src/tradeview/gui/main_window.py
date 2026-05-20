@@ -54,6 +54,7 @@ from tradeview.discovery.registry import Registry
 from tradeview.gui.panes.chart_pane import ChartPane
 from tradeview.gui.panes.volume_pane import VolumePane
 from tradeview.gui.theme import colors, fonts
+from tradeview.gui.widgets.bottom_tabs import BottomTabs
 from tradeview.gui.widgets.parameter_editor import ParameterEditor
 from tradeview.gui.widgets.side_toolbar import SideToolbar
 from tradeview.gui.widgets.top_bar import TopBar
@@ -140,9 +141,20 @@ class MainWindow(QMainWindow):
         sidebar_splitter.addWidget(self._params_box)
         sidebar_splitter.setStretchFactor(0, 5)
         sidebar_splitter.setStretchFactor(1, 1)
-        central_layout.addWidget(sidebar_splitter)
+
+        # Bottom tabs sit under the chart-stack via an outer vertical
+        # splitter. ~80/20 default; user can drag the handle.
+        self.bottom_tabs = BottomTabs()
+        outer_splitter = QSplitter(Qt.Orientation.Vertical)
+        outer_splitter.addWidget(sidebar_splitter)
+        outer_splitter.addWidget(self.bottom_tabs)
+        outer_splitter.setSizes([800, 200])
+        outer_splitter.setStretchFactor(0, 4)
+        outer_splitter.setStretchFactor(1, 1)
+        central_layout.addWidget(outer_splitter)
         self.setCentralWidget(central)
         self._sidebar_splitter = sidebar_splitter
+        self._outer_splitter = outer_splitter
 
         # ─── status bar ──────────────────────────────────────────────
         status = QStatusBar(self)
@@ -323,6 +335,10 @@ class MainWindow(QMainWindow):
         toggle_volume.setChecked(self.volume_pane.isVisible())
         toggle_volume.toggled.connect(self.volume_pane.setVisible)
         menu.addAction(toggle_volume)
+        toggle_tabs = QAction("Show Bottom Panel", self, checkable=True)
+        toggle_tabs.setChecked(self.bottom_tabs.isVisible())
+        toggle_tabs.toggled.connect(self.bottom_tabs.setVisible)
+        menu.addAction(toggle_tabs)
         toggle_fs = QAction("Fullscreen", self, checkable=True)
         toggle_fs.setChecked(self.isFullScreen())
         toggle_fs.toggled.connect(self._toggle_fullscreen)
@@ -393,6 +409,9 @@ class MainWindow(QMainWindow):
         sidebar_state = s.value("MainWindow/sidebar_splitter")
         if sidebar_state is not None:
             self._sidebar_splitter.restoreState(sidebar_state)
+        outer_state = s.value("MainWindow/outer_splitter")
+        if outer_state is not None:
+            self._outer_splitter.restoreState(outer_state)
 
     def _save_geometry(self) -> None:
         s = self._settings()
@@ -400,3 +419,4 @@ class MainWindow(QMainWindow):
         s.setValue("MainWindow/state", self.saveState())
         s.setValue("MainWindow/splitter", self._splitter.saveState())
         s.setValue("MainWindow/sidebar_splitter", self._sidebar_splitter.saveState())
+        s.setValue("MainWindow/outer_splitter", self._outer_splitter.saveState())
