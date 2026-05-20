@@ -158,15 +158,25 @@ class MainWindow(QMainWindow):
 
         # ─── status bar ──────────────────────────────────────────────
         status = QStatusBar(self)
+        # Bigger, more legible mono font for the bar — moved up from
+        # mono_sm to mono so DB / range labels are readable at
+        # standard zoom levels. Padding bumps so the bar doesn't feel
+        # cramped against the splitter handle above it.
         status.setStyleSheet(
             f"color: {colors.text_secondary}; "
-            f"font-family: '{fonts.mono_sm.family}'; "
-            f"font-size: {fonts.mono_sm.size_px}px;"
+            f"font-family: '{fonts.mono.family}'; "
+            f"font-size: {fonts.mono.size_px}px; "
+            f"padding: 4px 8px;"
         )
         self._db_label = QLabel("DB: unknown")
+        self._db_label.setMinimumWidth(160)
         self._range_label = QLabel("Range: —")
         self._fps_label = QLabel("")  # filled in if/when we wire perf metrics
         status.addPermanentWidget(self._db_label)
+        # Visual separator between status-bar sections.
+        sep1 = QLabel("│")
+        sep1.setStyleSheet(f"color: {colors.border_default}; padding: 0 6px;")
+        status.addPermanentWidget(sep1)
         status.addPermanentWidget(self._range_label, 1)
         status.addPermanentWidget(self._fps_label)
         self.setStatusBar(status)
