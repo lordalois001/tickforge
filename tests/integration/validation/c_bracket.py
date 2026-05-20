@@ -36,6 +36,7 @@ PRICE_TOLERANCE = 5 * TICK_SIZE  # 1.25 — slippage + entry-estimate drift
 
 
 class BracketStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M5,)
 
     def __init__(self) -> None:

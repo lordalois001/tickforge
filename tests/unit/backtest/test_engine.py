@@ -54,6 +54,8 @@ def _bars(n: int, *, start_price: float = 100.0) -> list[Bar]:
 
 
 class _NoOpStrategy(Strategy):
+    version = "0.1.0"
+
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
         pass
 
@@ -85,6 +87,7 @@ def test_run_with_bars_no_strategy_action_produces_flat_equity_curve() -> None:
 
 
 class _S1Strategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.S1,)
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
@@ -97,10 +100,12 @@ def test_engine_rejects_s1_in_strategy_timeframes() -> None:
         engine.run_with_bars(_S1Strategy(), bars=_bars(5), symbol_info=_info())
 
 
-# ─── on_start / on_end fire exactly once ───────────────────────────────────
+# ─── on_start / on_stop fire exactly once ───────────────────────────────────
 
 
 class _LifecycleStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.start_count = 0
         self.end_count = 0
@@ -109,14 +114,14 @@ class _LifecycleStrategy(Strategy):
     def on_start(self, ctx: StrategyContext) -> None:
         self.start_count += 1
 
-    def on_end(self, ctx: StrategyContext) -> None:
+    def on_stop(self, ctx: StrategyContext) -> None:
         self.end_count += 1
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
         self.bar_count += 1
 
 
-def test_on_start_and_on_end_each_fire_once() -> None:
+def test_on_start_and_on_stop_each_fire_once() -> None:
     engine = BacktestEngine()
     strategy = _LifecycleStrategy()
     bars = _bars(180)  # 3 minutes → 3 M1 callbacks (after t=60, 120, 180)
@@ -134,6 +139,8 @@ def test_on_start_and_on_end_each_fire_once() -> None:
 
 
 class _RecordingStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.placed_at: list[datetime] = []
 
@@ -178,6 +185,8 @@ def test_equity_curve_has_one_snapshot_per_1s_bar() -> None:
 
 
 class _OpenOneAndHoldStrategy(Strategy):
+    version = "0.1.0"
+
     def __init__(self) -> None:
         self.placed = False
 
@@ -256,6 +265,7 @@ def test_same_strategy_class_two_runs_produce_identical_results() -> None:
 
 
 class _HistoryReadingStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self) -> None:
@@ -283,6 +293,8 @@ def test_sell_creates_short_position() -> None:
     engine = BacktestEngine()
 
     class _ShortOnce(Strategy):
+        version = "0.1.0"
+
         def __init__(self) -> None:
             self.placed = False
 

@@ -252,8 +252,8 @@ class BacktestEngine:
             last_close = bars[-1].close if bars else 0.0
             _force_flatten(broker, last_close, event_log, bars[-1].time if bars else datetime.min)
 
-        # on_end after the loop. Clock stays at the close of the last bar.
-        strategy.on_end(ctx)
+        # on_stop after the loop. Clock stays at the close of the last bar.
+        strategy.on_stop(ctx)
 
         equity_curve = pl.DataFrame(
             {"time": equity_times, "equity": equity_values},

@@ -18,7 +18,6 @@ from tradeview.backtest.broker import SimulatedBroker
 from tradeview.backtest.commission import PerContract
 from tradeview.backtest.types import Fill, OrderSide, OrderType
 from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
-from tradeview.strategy.base import Strategy
 from tradeview.strategy.context import BacktestContext, StrategyContext
 
 
@@ -54,44 +53,8 @@ def _ctx(initial_cash: float = 100_000.0) -> BacktestContext:
 # ─── Strategy ABC ───────────────────────────────────────────────────────────
 
 
-def test_strategy_subclass_must_implement_on_bar() -> None:
-    class Incomplete(Strategy):
-        pass
-
-    with pytest.raises(TypeError):
-        Incomplete()  # type: ignore[abstract]
-
-
-def test_strategy_default_timeframes_is_m1() -> None:
-    class S(Strategy):
-        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
-            pass
-
-    s = S()
-    assert list(s.timeframes) == [Timeframe.M1]
-
-
-def test_strategy_can_override_timeframes() -> None:
-    class S(Strategy):
-        timeframes = (Timeframe.M5, Timeframe.M15)
-
-        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
-            pass
-
-    s = S()
-    assert list(s.timeframes) == [Timeframe.M5, Timeframe.M15]
-
-
-def test_strategy_on_start_on_end_default_to_noop() -> None:
-    class S(Strategy):
-        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
-            pass
-
-    s = S()
-    ctx = _ctx()
-    # Should not raise.
-    s.on_start(ctx)
-    s.on_end(ctx)
+# Strategy-ABC contract is tested in `test_base.py`. This file focuses on
+# `BacktestContext`.
 
 
 # ─── Context: clock + history bookkeeping ──────────────────────────────────

@@ -37,6 +37,7 @@ END = datetime(2024, 2, 12, tzinfo=UTC)
 
 
 class AdversarialStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M5,)
 
     def __init__(self) -> None:

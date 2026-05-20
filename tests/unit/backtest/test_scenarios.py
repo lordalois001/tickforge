@@ -64,6 +64,7 @@ def _bar(
 
 
 class _ScriptedStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
     def __init__(self, actions: list[Callable[[StrategyContext], None]] | None = None) -> None:

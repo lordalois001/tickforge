@@ -26,6 +26,7 @@ ANCHOR_END = datetime(2024, 5, 1, tzinfo=UTC)
 
 
 class NeverTradesStrategy(Strategy):
+    version = "0.1.0"
     timeframes = (Timeframe.M5,)
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
@@ -35,6 +36,7 @@ class NeverTradesStrategy(Strategy):
 class TradeEveryBarStrategy(Strategy):
     """Alternates buy/sell on every M5 callback (one contract)."""
 
+    version = "0.1.0"
     timeframes = (Timeframe.M5,)
 
     def __init__(self) -> None:
