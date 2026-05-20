@@ -88,3 +88,11 @@ postgres-data/
 # ─── Misc ────────────────────────────────────────────────────────
 .claude/
 node_modules/
+
+# ─── Bundled GUI fonts ──────────────────────────────────────────
+# Files are fetched via scripts/download_fonts.sh and stay local
+# (Inter and JetBrainsMono are OFL; we don't commit binary blobs).
+assets/fonts/*.ttf
+assets/fonts/*.otf
+assets/fonts/*.woff
+assets/fonts/*.woff2
