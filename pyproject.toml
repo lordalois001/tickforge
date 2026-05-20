@@ -126,7 +126,7 @@ disallow_untyped_decorators = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*"]
+module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*", "qasync.*"]
 ignore_missing_imports = true
 
 # ─── Pytest ────────────────────────────────────────────────────────────────
