@@ -61,7 +61,13 @@ class SimulatedBroker:
         # Order tracking: every order ever placed lives in _orders; status
         # encodes lifecycle. Bracket children sit at status=INACTIVE until
         # the parent fills, then flip to PENDING.
+        #
+        # `_pending_ids` is the O(1) index of orders the matcher actually
+        # cares about. Every status flip (INACTIVE↔PENDING, PENDING→FILLED,
+        # PENDING→CANCELLED, INACTIVE→CANCELLED) goes through `_set_status`
+        # so the index stays in lock-step with `_orders[*].status`.
         self._orders: dict[int, Order] = {}
+        self._pending_ids: set[int] = set()
         self._next_id = 1
 
         # Trade ledger.
@@ -107,10 +113,11 @@ class SimulatedBroker:
     def pending_orders(self) -> list[Order]:
         """Orders currently eligible for matching (status == PENDING).
 
-        INACTIVE bracket children, CANCELLED, FILLED orders are NOT here —
-        use `all_orders()` to see the full ledger.
+        O(P) lookup via the `_pending_ids` set — does NOT scan the full
+        order ledger. INACTIVE bracket children, CANCELLED, FILLED orders
+        are not here — use `all_orders()` to see the full ledger.
         """
-        return [o for o in self._orders.values() if o.status is OrderStatus.PENDING]
+        return [self._orders[oid] for oid in self._pending_ids]
 
     @property
     def commission_model(self) -> CommissionModel:
@@ -160,6 +167,8 @@ class SimulatedBroker:
             linked_oco_id=linked_oco_id,
         )
         self._orders[oid] = order
+        if status is OrderStatus.PENDING:
+            self._pending_ids.add(oid)
         return oid
 
     def submit_bracket(
@@ -244,12 +253,24 @@ class SimulatedBroker:
         # Mark the source order as FILLED if known.
         order = self._orders.get(fill.order_id)
         if order is not None and order.status is OrderStatus.PENDING:
-            self._orders[fill.order_id] = _with_status(order, OrderStatus.FILLED)
+            self._set_status(fill.order_id, OrderStatus.FILLED)
             # Activate bracket children: any INACTIVE order whose parent_id
-            # is this one flips to PENDING.
-            for child_id, child in list(self._orders.items()):
-                if child.parent_id == fill.order_id and child.status is OrderStatus.INACTIVE:
-                    self._orders[child_id] = _with_status(child, OrderStatus.PENDING)
+            # is this one flips to PENDING. Scan-snapshot first to avoid
+            # mutating a dict we'd otherwise be iterating.
+            #
+            # NOTE: scanning `_orders` here is O(K) per parent fill, where
+            # K = total orders ever placed. For non-bracket strategies this
+            # finds nothing every time but still walks the list — a
+            # secondary O(N*T) hotspot documented in
+            # `docs/phase-2-validation.md`. Phase-3 fix candidate: maintain
+            # a `parent_id -> list[child_id]` index.
+            children_to_activate = [
+                child_id
+                for child_id, child in self._orders.items()
+                if child.parent_id == fill.order_id and child.status is OrderStatus.INACTIVE
+            ]
+            for child_id in children_to_activate:
+                self._set_status(child_id, OrderStatus.PENDING)
             # OCO sibling cancellation.
             if order.linked_oco_id is not None:
                 self._mark_cancelled(order.linked_oco_id)
@@ -381,7 +402,21 @@ class SimulatedBroker:
             return
         if order.status is OrderStatus.FILLED:
             return  # already done, no-op
-        self._orders[order_id] = _with_status(order, OrderStatus.CANCELLED)
+        self._set_status(order_id, OrderStatus.CANCELLED)
+
+    def _set_status(self, order_id: int, new_status: OrderStatus) -> None:
+        """Atomic status change. Keeps `_pending_ids` in lock-step.
+
+        Every transition the broker performs goes through here so the
+        invariant `oid in _pending_ids  ⇔  _orders[oid].status is PENDING`
+        is impossible to break locally.
+        """
+        order = self._orders[order_id]
+        self._orders[order_id] = _with_status(order, new_status)
+        if new_status is OrderStatus.PENDING:
+            self._pending_ids.add(order_id)
+        else:
+            self._pending_ids.discard(order_id)
 
     def _all_child_ids(self, parent_id: int) -> list[int]:
         return [oid for oid, o in self._orders.items() if o.parent_id == parent_id]

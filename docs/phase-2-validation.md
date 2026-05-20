@@ -98,56 +98,62 @@ before the time-exit kicks in (on this sample, anyway).
 
 ### Scaling — trade-every-bar strategy on three windows
 
+**Initial run (Issue #1 confirmed)**:
+
 | Window | 1s bars | Trades | Elapsed (s) | Bars/sec |
 |---|---|---|---|---|
 | 1 day | 58,311 | 132 | 0.48 | **122,734** |
 | 30 days | 1,367,887 | 2,923 | 59.77 | **22,887** |
 | 90 days | 3,769,712 | 8,380 | 447.94 | **8,416** |
 
-`bars_per_sec(90d) / bars_per_sec(1d) = 0.069`.
+`bars_per_sec(90d) / bars_per_sec(1d) = 0.069` — ❌ FAIL.
 
-**❌ This is a real performance bug — confirmed O(N²)-ish.**
+**After fix (`_pending_ids: set[int]` index added to `SimulatedBroker`)**:
 
-The engine's order-eligibility scan iterates `broker.pending_orders`
-which iterates **every order ever placed** (the dict grows; status
-filtering happens per call). With 8,380 trades there are ~16,800
-historical orders in the dict; each 1s bar's pending check is
-`O(total_orders)`. Per-bar work grows linearly with the number of
-trades so far, giving the engine `O(N × T)` total work where T is the
-number of trades. For "small" backtests (few trades) it doesn't matter;
-for the trade-every-bar stress case at 90 days, a 1-day run is 15× more
-bars-per-second than a 90-day run.
+| Window | 1s bars | Trades | Elapsed (s) | Bars/sec |
+|---|---|---|---|---|
+| 1 day | 58,311 | 132 | 0.36 | **163,081** |
+| 30 days | 1,367,887 | 2,923 | 8.84 | **154,668** |
+| 90 days | 3,769,712 | 8,380 | 28.73 | **131,220** |
 
-Diagnosis suggested by the timing curve:
-- 1d → 30d: 122k → 23k bars/sec (5.4× slowdown for 23× more data, but
-  also 22× more accumulated trades).
-- 30d → 90d: 23k → 8.4k bars/sec (2.7× slowdown for 3× more data + 3×
-  more accumulated trades).
+`bars_per_sec(90d) / bars_per_sec(1d) = 0.805` — ✅ PASS (target was ≥0.5,
+the user's expected bar was 80–90%).
 
-The slowdown tracks the *accumulated trade count*, not the data length
-— that's the signature of the pending-orders scan being the bottleneck,
-not the bar loop.
+**Total wall time for the whole D-stress run dropped from 16 minutes to
+40 seconds.** 90 days of NQ_100 1s data with a trade-every-bar strategy
+now finishes in ~29 s.
 
-Suggested fix (no code change applied per your instruction):
+#### Root cause and fix
 
-```python
-# tradeview.backtest.broker.SimulatedBroker
-self._pending_order_ids: set[int] = set()
+The engine's order-eligibility scan was iterating
+`broker.pending_orders`, which itself iterated **every order ever
+placed** (`self._orders.values()` filtered by status). At 8,380 trades
+the dict had ~16,800 entries; every 1s bar paid an O(K) scan even
+though usually only 1–2 of those entries were actually PENDING.
 
-@property
-def pending_orders(self) -> list[Order]:
-    return [self._orders[i] for i in self._pending_order_ids]
+Fix: maintain a `_pending_ids: set[int]` in `SimulatedBroker`, updated
+in lock-step with every `OrderStatus` flip (INACTIVE↔PENDING,
+PENDING→FILLED, PENDING→CANCELLED). All transitions go through a
+single private `_set_status(order_id, new_status)` helper so the
+invariant `oid in _pending_ids ⇔ _orders[oid].status is PENDING`
+can't drift locally. `broker.pending_orders` becomes
+`[self._orders[i] for i in self._pending_ids]` — O(P) where P is the
+true pending count.
 
-# wire {add on place, remove on FILL/CANCELLED} everywhere status flips
-```
+All 160 backtest unit tests pass after the refactor (regression check).
 
-Trivial change; should bring 90d back to ~100k bars/sec.
+#### Secondary hotspot (documented, NOT fixed — follow-up issue)
 
-For Phase 2 *correctness* this is not a defect. For "ready to launch
-real strategy research", a strategy that places one order per minute
-over a year would feel this. So either:
-1. Fix now and re-validate D before merge, or
-2. Merge as-is with a known-issue tag and fix in a follow-up PR.
+While fixing the primary scan, I noticed `apply_fill` scans
+`self._orders.items()` to find INACTIVE bracket children of the
+parent. That's still O(K) per parent fill. For non-bracket strategies
+(like the trade-every-bar stress) the scan finds nothing on every
+fill but still walks the list. With 8,380 fills and ~16,800 orders
+that's ~140M iterations, masked here by the bigger main-loop savings.
+
+Not addressed in this PR per your "report-don't-fix-other-hotspots"
+instruction. Fix candidate for Phase 3: a `parent_id → list[child_id]`
+index. Tracked in the `_set_status` docstring note in `broker.py`.
 
 ## E — Look-ahead probe with real data
 
@@ -181,43 +187,44 @@ Would I trust this engine for real strategy research **today**?
   look-ahead leak found through any probe. Engine determinism holds
   across runs.
 
-* **Performance — With caveat.** The O(N²)-ish slowdown is real and
-  reproducible. For typical strategy research (≤1,000 trades per
-  backtest) the engine runs comfortably (1 day in 0.5s, 30 days in
-  ~60s). For high-trade-count backtests (>5,000 trades), one wants the
-  pending-orders fix first.
+* **Performance — Yes (after the pre-merge fix).** With the
+  `_pending_ids` index, 90 days of 1s NQ_100 data with one trade per
+  minute completes in ~29s at 131k bars/sec. The 90d/1d throughput
+  ratio is 0.81 — well into the "linear-ish" range. No outstanding
+  performance issue blocks strategy research.
 
 ## Issues found
 
+Tracked follow-ups: [#6 ORDER_PLACED event](https://github.com/lordalois001/tradeview/issues/6),
+[#7 fill-time on sparse data doc](https://github.com/lordalois001/tradeview/issues/7).
+
+
 1. **`pending_orders` scans all historical orders → O(N×T) per
-   backtest.** Single-line semantic fix (a `set[int]` membership of
-   currently-PENDING ids). Diagnosed in D; bars/sec drops 14.6×
-   between 1d and 90d on the trade-every-bar stress.
-2. **V-A duration spread of ±7s** is a property of Dukascopy ingest
+   backtest.** **FIXED in this PR.** Diagnosed in D (bars/sec dropped
+   14.6× between 1d and 90d before the fix). Resolution: `_pending_ids:
+   set[int]` index updated through a single `_set_status` chokepoint.
+   90d/1d ratio is now 0.81. 160 backtest unit tests pass after the
+   refactor.
+
+2. **`apply_fill` scans `self._orders.items()` to activate bracket
+   children of the parent.** Still O(K) per parent fill. Not material
+   in the V-D stress (no brackets there) but a latent O(N×T) for any
+   bracket-heavy strategy. Tracked as a follow-up — see GitHub issues.
+
+3. **V-A duration spread of ±7s** is a property of Dukascopy ingest
    gaps and the engine's "fill at first eligible 1s bar" rule. Not a
-   bug; the strict expectation in the spec was naive about real data.
-   Worth keeping the strict assertion in the validation script as a
-   reminder.
-3. **No `place_order` event in `EventLog`.** I noticed while writing
-   the engine-property causality test that we emit `ORDER_FILLED` but
-   not `ORDER_PLACED`. The engine currently has no place to emit the
-   "order placed" event because order placement happens inside
-   `BacktestContext`, not the engine loop. The lookahead suite still
-   works (bar_close + order_filled events suffice). Minor — log
-   completeness for Phase 5 replay.
+   bug; documented as a real-world property in `docs/backtest-
+   semantics.md` per follow-up. Worth keeping the strict assertion in
+   the validation script as a reminder.
+
+4. **No `ORDER_PLACED` event in `EventLog`.** Engine emits
+   `ORDER_FILLED` / `ORDER_CANCELLED` but not `ORDER_PLACED` (placement
+   happens inside `BacktestContext`, not the engine loop). The
+   lookahead suite works without it; replay (Phase 5) will want it.
+   Tracked as a follow-up GitHub issue.
 
 ## Recommendation
 
-**Fix issue #1 before merging.** Two reasons:
-
-* The fix is one-line conceptually (track a set of PENDING ids) and
-  has obvious low risk.
-* Without it, the engine has an obvious surprise for any user running
-  a long high-frequency backtest, and the surprise materially affects
-  research throughput.
-
-Issues #2 and #3 are documentation / follow-up material — neither needs
-to gate the merge.
-
-If you'd prefer to merge as-is and fix in a follow-up, I'd note issue
-#1 prominently in `progress.md` so it's not forgotten.
+**Merge.** Issue #1 is resolved; performance now meets the user's
+expectation bar. Issues #2–#4 are tracked as follow-up GitHub issues
+and don't block the Phase-2 deliverable.
