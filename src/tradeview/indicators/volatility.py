@@ -29,8 +29,15 @@ __all__ = ["ATR", "BollingerBands"]
 class BollingerBands(Indicator):
     """Middle = SMA(period), upper/lower = middle ± k * sample_stddev.
 
-    `value`/`value_at(n)` return the middle band.
+    `value` / `value_at(n)` return the middle band.
     `upper_at(n)` and `lower_at(n)` return the corresponding band.
+
+    Note on stdev convention: this implementation uses **sample** standard
+    deviation (divisor `N-1`), following the TA-Lib convention. Bollinger's
+    original 1980 paper uses **population** standard deviation (divisor
+    `N`), so values may differ from non-TA-Lib implementations by
+    `~0.1 %` on the band width — see `docs/phase-3-validation.md` §1 for
+    the empirical drift over 16 k NQ M5 bars.
     """
 
     def __init__(
@@ -110,6 +117,13 @@ class ATR(Indicator):
                |low - prev_close|).
     ATR_t = ((period - 1) * ATR_{t-1} + TR_t) / period, seeded with the
     SMA of the first `period` TR values.
+
+    Note on seed convention: bar 0 contributes a pseudo-TR of
+    `high - low` (no `prev_close` available yet), and the Wilder seed
+    averages `TR[0..period-1]`. Wilder's original 1978 definition skips
+    bar 0 and seeds from `TR[1..period]`. The resulting ATR difference is
+    bounded and decays within ~50 bars; see `docs/phase-3-validation.md`
+    §1 for the empirical decay profile over 16 k NQ M5 bars.
     """
 
     def __init__(self, *, timeframe: Timeframe, period: int = 14) -> None:
