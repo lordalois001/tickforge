@@ -32,10 +32,12 @@ import polars as pl
 import pyqtgraph as pg
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLabel, QStackedLayout, QWidget
 
 from tradeview.gui.chart.candlestick_item import CandlestickItem
 from tradeview.gui.chart.crosshair import Crosshair, OHLCRecord, format_ohlc
+from tradeview.gui.chart.datetime_axis import DateTimeAxisItem
 from tradeview.gui.chart.downsample import lttb
 from tradeview.gui.theme import colors, fonts, style_plot_widget
 
@@ -81,12 +83,43 @@ class ChartPane(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._plot_widget = pg.PlotWidget()
+        # Inject our DateTime-aware bottom axis from the start; pyqtgraph
+        # locks the axis item at construction time.
+        self._plot_widget = pg.PlotWidget(
+            axisItems={"bottom": DateTimeAxisItem(orientation="bottom")}
+        )
         style_plot_widget(self._plot_widget)
         self._plot_item: pg.PlotItem = self._plot_widget.getPlotItem()
+        # Move the Y axis to the right — TradingView convention. Hide
+        # the default left axis, show the right axis with the same tick
+        # text colour as the rest of the chart.
+        self._plot_item.hideAxis("left")
+        self._plot_item.showAxis("right")
+        right_axis = self._plot_item.getAxis("right")
+        if right_axis is not None:
+            right_axis.setPen(colors.border_subtle)
+            right_axis.setTextPen(colors.text_secondary)
+        # Dimmer gridlines so they read as a guide, not a contender for
+        # attention with the candles. style_plot_widget set alpha=0.12
+        # — we step that down to 0.06 here.
+        self._plot_widget.showGrid(x=True, y=True, alpha=0.06)
         self._candles = CandlestickItem()
         self._plot_item.addItem(self._candles)
         self._crosshair = Crosshair(self._plot_item)
+
+        # Current-price marker: a small TextItem anchored at the last
+        # close. Updated by `set_data`. Yellow border to match the
+        # accent-on-axis style of TradingView's last-price tag.
+        self._current_price = pg.TextItem(
+            text="",
+            color=colors.text_primary,
+            border=pg.mkPen(QColor(colors.warning), width=1),
+            fill=pg.mkBrush(QColor(colors.bg_elevated)),
+            anchor=(0.0, 0.5),
+        )
+        self._current_price.setZValue(20)
+        self._plot_item.addItem(self._current_price, ignoreBounds=True)
+        self._current_price.hide()
 
         # OHLC info label, top-left of the plot. Lives as a child of
         # the plot widget so it scrolls/pans correctly (Qt-side
@@ -156,6 +189,12 @@ class ChartPane(QWidget):
         # Reset Y-axis to the data range (X stays user-controlled).
         self._plot_item.enableAutoRange(axis="y", enable=True)
         self._plot_item.setXRange(float(x.min()), float(x.max()), padding=0.02)
+        # Current-price tag at the last close.
+        last_x = float(x[-1])
+        last_c = float(c[-1])
+        self._current_price.setText(f" {last_c:.2f} ")
+        self._current_price.setPos(last_x, last_c)
+        self._current_price.show()
         self._hide_empty_state()
 
     def set_empty_state(self, message: str) -> None:
@@ -179,6 +218,7 @@ class ChartPane(QWidget):
         # Clear the plot so the user can't see stale data behind the label.
         empty = np.array([], dtype=np.float64)
         self._candles.set_data(empty, empty, empty, empty, empty)
+        self._current_price.hide()
 
     def _hide_empty_state(self) -> None:
         self._empty_label.hide()
