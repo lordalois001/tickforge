@@ -44,8 +44,13 @@ class VolumePane(pg.PlotWidget):  # type: ignore[misc]
         self.hideAxis("bottom")  # bottom axis lives on the candle chart
         self._bars = _VolumeBars()
         self.addItem(self._bars)
+        vb = self.getPlotItem().getViewBox()
+        # Disable Y auto-range up front so the initial show() doesn't
+        # snap Y back to the default (-0.5, 0.5) range when the bar
+        # graph reports no bounds.
+        vb.enableAutoRange(axis="y", enable=False)
         if link_view is not None:
-            self.getPlotItem().getViewBox().setXLink(link_view)
+            vb.setXLink(link_view)
 
     def set_data(self, df: pl.DataFrame) -> None:
         if df.height == 0 or "volume" not in df.columns:
@@ -58,8 +63,13 @@ class VolumePane(pg.PlotWidget):  # type: ignore[misc]
         brushes = _brushes_for(opens, closes)
         width = self._estimate_width(x)
         self._bars.setOpts(x=x, height=vols, width=width, brushes=brushes)
-        # Y range hugs the data; ignore the X range — that's mirrored.
-        self.getPlotItem().enableAutoRange(axis="y", enable=True)
+        # Y range hugs the data — BarGraphItem doesn't always propagate
+        # bounds to the auto-range machinery so we set Y explicitly.
+        max_v = float(vols.max()) if vols.size else 1.0
+        if max_v > 0:
+            vb = self.getPlotItem().getViewBox()
+            vb.enableAutoRange(axis="y", enable=False)
+            vb.setYRange(0.0, max_v * 1.05, padding=0)
 
     @staticmethod
     def _estimate_width(x: NDArray[np.float64]) -> float:
