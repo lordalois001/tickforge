@@ -32,7 +32,7 @@ import polars as pl
 import pyqtgraph as pg
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedLayout, QWidget
+from PySide6.QtWidgets import QLabel, QStackedLayout, QWidget
 
 from tradeview.gui.chart.candlestick_item import CandlestickItem
 from tradeview.gui.chart.crosshair import Crosshair, OHLCRecord, format_ohlc
@@ -106,26 +106,27 @@ class ChartPane(QWidget):
         self._ohlc_label.hide()
         self._crosshair.on_hover = self._on_hover
 
-        # Empty-state overlay: a translucent centered label that the
-        # stacked layout draws on top of the plot widget.
-        self._empty_label = QLabel("")
+        # Empty-state overlay: a centered label parented to the plot
+        # widget (not the stacked layout) so it always paints on top of
+        # pyqtgraph's plot area. We size it manually on every show.
+        self._empty_label = QLabel("", parent=self._plot_widget)
         self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_label.setWordWrap(True)
         self._empty_label.setStyleSheet(
             f"""
-            color: {colors.text_secondary};
-            background: transparent;
+            color: {colors.text_primary};
+            background: {colors.bg_secondary};
+            border: 1px solid {colors.border_default};
+            padding: 16px 24px;
             font-family: "{fonts.body.family}";
             font-size: {fonts.body.size_px + 2}px;
             """
         )
-        self._empty_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._empty_label.hide()
 
         layout = QStackedLayout(self)
-        layout.setStackingMode(QStackedLayout.StackingMode.StackAll)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._plot_widget)
-        layout.addWidget(self._empty_label)
         self.setLayout(layout)
 
     # ─── public API ──────────────────────────────────────────────────
@@ -171,13 +172,31 @@ class ChartPane(QWidget):
 
     def _show_empty_state(self, message: str) -> None:
         self._empty_label.setText(message)
+        self._empty_label.adjustSize()
+        self._reposition_empty_label()
         self._empty_label.show()
+        self._empty_label.raise_()
         # Clear the plot so the user can't see stale data behind the label.
         empty = np.array([], dtype=np.float64)
         self._candles.set_data(empty, empty, empty, empty, empty)
 
     def _hide_empty_state(self) -> None:
         self._empty_label.hide()
+
+    def _reposition_empty_label(self) -> None:
+        """Center the label inside the plot widget."""
+        pw = self._plot_widget.size()
+        lbl = self._empty_label.sizeHint()
+        x = max(0, (pw.width() - lbl.width()) // 2)
+        y = max(0, (pw.height() - lbl.height()) // 2)
+        self._empty_label.move(x, y)
+
+    def resizeEvent(self, event: object) -> None:  # noqa: N802 — Qt API
+        # Re-center the empty label on every resize so it stays in the
+        # middle of the chart area as the window grows/shrinks.
+        if not self._empty_label.isHidden():
+            self._reposition_empty_label()
+        super().resizeEvent(event)  # type: ignore[arg-type]
 
     def _on_hover(self, rec: OHLCRecord | None) -> None:
         if rec is None:
