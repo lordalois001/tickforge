@@ -120,7 +120,11 @@ class MainWindow(QMainWindow):
         self._splitter = QSplitter(Qt.Orientation.Vertical)
         self._splitter.addWidget(self.chart_pane)
         self._splitter.addWidget(self.volume_pane)
-        # Chart gets the lion's share (4:1).
+        # Volume sits at ~25% of the chart-stack height (was ~50% in
+        # Phase 4 where stretch-factors fought against the default
+        # equalisation). Concrete sizes are deterministic across show
+        # sequences; the user can drag the handle freely afterwards.
+        self._splitter.setSizes([800, 200])
         self._splitter.setStretchFactor(0, 4)
         self._splitter.setStretchFactor(1, 1)
 
