@@ -291,7 +291,10 @@ def test_property_ohlc_invariants(ticks: list[Tick]) -> None:
     assert isclose(row["low"], min(prices))  # type: ignore[type-var]
     assert row["tick_count"] == len(ticks)
     assert isclose(row["volume"], sum(vols))  # type: ignore[arg-type]
-    assert row["low"] <= row["vwap"] <= row["high"]
+    # VWAP within [low, high] allowing for tiny float rounding in Polars'
+    # aggregation arithmetic (~1 ULP at typical price magnitudes).
+    eps = max(abs(row["high"]), abs(row["low"])) * 1e-12
+    assert row["low"] - eps <= row["vwap"] <= row["high"] + eps
 
 
 @given(_well_formed_ticks_in_one_second())

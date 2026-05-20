@@ -1,0 +1,346 @@
+"""Backtest engine — event-loop over 1s bars.
+
+This module is the contract surface described in
+`docs/backtest-semantics.md` made executable. Per the latency invariant,
+the loop performs **exactly** this sequence per 1s bar:
+
+    1. match(bar_1s, pending_orders) → fills
+    2. for fill in fills: broker.apply_fill(fill); event_log.order_filled(...)
+    3. push 1s bar into each BarBuilder; for any higher-TF bar that closes:
+         - record it in ctx history
+         - event_log.bar_close(...)
+         - strategy.on_bar(ctx, closed_bar)
+    4. record equity snapshot at bar.close
+
+Orders placed inside `on_bar` carry `order.time = ctx.now`, which equals
+the close-time of the bar that triggered the callback (also the
+**start** of the next 1s bar). They are matched only against bars with
+`bar.time >= order.time`, so the earliest they can fill is the next 1s
+bar. This is the explicit broker-latency invariant.
+
+`run_with_bars` is the sync, in-memory entry point — snapshot tests use
+it directly with hand-crafted bar sequences. `run` is the async wrapper
+that fetches bars from `BarRepository` and feeds them in. Both produce
+identical `BacktestResult` objects given identical inputs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+import polars as pl
+
+from tradeview.backtest.broker import SimulatedBroker
+from tradeview.backtest.commission import CommissionModel, PerContract
+from tradeview.backtest.event_log import EventLog
+from tradeview.backtest.matching import match_orders
+from tradeview.backtest.metrics import (
+    avg_loss,
+    avg_win,
+    calmar,
+    drawdown_stats,
+    max_drawdown,
+    profit_factor,
+    sharpe,
+    sortino,
+    win_rate,
+)
+from tradeview.backtest.slippage import FixedTickSlippage, SlippageModel
+from tradeview.backtest.types import Fill, OrderSide, OrderStatus, OrderType, Position, Trade
+from tradeview.data.aggregation.bar_builder import BarBuilder
+from tradeview.data.aggregation.tick_aggregator import TickAggregator
+from tradeview.data.types import Bar, SymbolInfo, Timeframe
+from tradeview.strategy.context import BacktestContext
+
+if TYPE_CHECKING:
+    from tradeview.data.storage.repository import BarRepository
+    from tradeview.strategy.base import Strategy
+
+__all__ = ["BacktestEngine", "BacktestResult"]
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestResult:
+    """Output of one engine run. Frozen — callers can keep references safely."""
+
+    equity_curve: pl.DataFrame
+    trades: list[Trade]
+    event_log: EventLog
+    metrics: dict[str, float | None]
+    final_position: Position
+    final_cash: float
+
+
+@dataclass(slots=True)
+class BacktestEngine:
+    """Single-symbol backtest engine.
+
+    Construct once per run-set; `run_with_bars` and `run` are stateless
+    across calls (each invocation builds a fresh broker / context / log).
+    """
+
+    repo: BarRepository | None = None
+
+    async def run(
+        self,
+        strategy: Strategy,
+        symbol: str,
+        start: datetime,
+        end: datetime,
+        *,
+        initial_cash: float = 100_000.0,
+        slippage: SlippageModel | None = None,
+        commission: CommissionModel | None = None,
+        close_open_positions_at_end: bool = False,
+    ) -> BacktestResult:
+        if self.repo is None:
+            raise RuntimeError("BacktestEngine.run requires a BarRepository; got None")
+        info = await self.repo.symbol_info(symbol)
+        bars_df = await self.repo.get_bars(symbol, Timeframe.S1, start, end)
+        bars = list(TickAggregator.iter_bars(bars_df))
+        return self.run_with_bars(
+            strategy=strategy,
+            bars=bars,
+            symbol_info=info,
+            initial_cash=initial_cash,
+            slippage=slippage,
+            commission=commission,
+            close_open_positions_at_end=close_open_positions_at_end,
+        )
+
+    def run_with_bars(
+        self,
+        strategy: Strategy,
+        bars: Sequence[Bar],
+        symbol_info: SymbolInfo,
+        *,
+        initial_cash: float = 100_000.0,
+        slippage: SlippageModel | None = None,
+        commission: CommissionModel | None = None,
+        close_open_positions_at_end: bool = False,
+    ) -> BacktestResult:
+        """Pure, sync entry point. Snapshot tests use this with hand-crafted
+        bar sequences; production callers go through `run` which fetches
+        from the repository."""
+        if Timeframe.S1 in strategy.timeframes:
+            raise ValueError(
+                "Strategy.timeframes must not include S1 in Phase 2; "
+                "S1 is the matching atom, not a callback timeframe."
+            )
+
+        point_value = symbol_info.tick_value / symbol_info.tick_size
+        slippage_model: SlippageModel = slippage if slippage is not None else FixedTickSlippage(0)
+        commission_model: CommissionModel = (
+            commission if commission is not None else PerContract(0.0)
+        )
+
+        broker = SimulatedBroker(
+            symbol=symbol_info.symbol,
+            point_value=point_value,
+            tick_size=symbol_info.tick_size,
+            initial_cash=initial_cash,
+            commission=commission_model,
+        )
+        ctx = BacktestContext(broker=broker)
+        event_log = EventLog()
+        builders: dict[Timeframe, BarBuilder] = {
+            tf: BarBuilder(symbol=symbol_info.symbol, timeframe=tf) for tf in strategy.timeframes
+        }
+
+        # Equity snapshots: one per 1s bar, recorded at bar.close.
+        equity_times: list[datetime] = []
+        equity_values: list[float] = []
+
+        # Strategy.on_start — runs before any bar. Clock is the start of the
+        # first bar (or epoch if no bars).
+        if bars:
+            ctx.set_clock(bars[0].time)
+            ctx.set_mark_price(bars[0].open)
+        strategy.on_start(ctx)
+
+        for s1_bar in bars:
+            ctx.set_clock(s1_bar.time)
+            ctx.set_mark_price(s1_bar.close)
+
+            # 1. Match orders whose place-time is at or before this bar's
+            # start. New orders placed during this iteration's on_bar will
+            # have time == s1_bar.time + tf.seconds (the close of their
+            # triggering higher-TF bar), which is strictly greater than this
+            # s1_bar.time, so they're excluded — the latency invariant.
+            eligible = [o for o in broker.pending_orders if o.time <= s1_bar.time]
+            raw_fills = match_orders(
+                s1_bar,
+                eligible,
+                slippage=slippage_model,
+                tick_size=symbol_info.tick_size,
+            )
+            # Conservative same-bar conflict: when SL (STOP) and TP (LIMIT) of
+            # the same bracket both produce fills in this bar, fill SL first
+            # so its OCO sibling cancellation skips the TP. Order: STOP →
+            # STOP_LIMIT → MARKET → LIMIT.
+            raw_fills.sort(key=lambda f: _fill_priority(broker, f.order_id))
+            for raw in raw_fills:
+                order = broker.get_order(raw.order_id)
+                if order is None or order.status is not OrderStatus.PENDING:
+                    # OCO sibling already cancelled this one — skip.
+                    continue
+                commission_charged = commission_model.charge(
+                    raw.side, raw.qty, raw.price, point_value
+                )
+                fill = Fill(
+                    order_id=raw.order_id,
+                    time=raw.time,
+                    symbol=raw.symbol,
+                    side=raw.side,
+                    qty=raw.qty,
+                    price=raw.price,
+                    commission=commission_charged,
+                    slippage=raw.slippage,
+                )
+                broker.apply_fill(fill)
+                event_log.order_filled(
+                    fill.time,
+                    {
+                        "order_id": fill.order_id,
+                        "side": fill.side.value,
+                        "qty": fill.qty,
+                        "price": fill.price,
+                        "commission": fill.commission,
+                        "slippage": fill.slippage,
+                    },
+                )
+
+            # 2. Push bar through higher-TF builders.
+            closed_bars: list[Bar] = []
+            for builder in builders.values():
+                closed = builder.push_bar(s1_bar)
+                if closed is not None:
+                    closed_bars.append(closed)
+            # Deterministic callback ordering: smallest TF first so an M1
+            # callback that places an order can run before an M5 callback
+            # that fires in the same tick.
+            closed_bars.sort(key=lambda b: b.timeframe.seconds)
+
+            for closed in closed_bars:
+                callback_time = closed.time + timedelta(seconds=closed.timeframe.seconds)
+                ctx.set_clock(callback_time)
+                ctx.set_mark_price(closed.close)
+                ctx.record_bar(closed)
+                event_log.bar_close(
+                    callback_time,
+                    {
+                        "symbol": closed.symbol,
+                        "timeframe": closed.timeframe.value,
+                        "open": closed.open,
+                        "high": closed.high,
+                        "low": closed.low,
+                        "close": closed.close,
+                    },
+                )
+                strategy.on_bar(ctx, closed)
+
+            # 3. Equity snapshot at the close of this 1s bar.
+            bar_close_time = s1_bar.time + timedelta(seconds=1)
+            equity_times.append(bar_close_time)
+            equity_values.append(broker.equity(mark_price=s1_bar.close))
+
+        # End of bars: optionally flatten open positions at the last close.
+        if close_open_positions_at_end and not broker.position.is_flat():
+            last_close = bars[-1].close if bars else 0.0
+            _force_flatten(broker, last_close, event_log, bars[-1].time if bars else datetime.min)
+
+        # on_end after the loop. Clock stays at the close of the last bar.
+        strategy.on_end(ctx)
+
+        equity_curve = pl.DataFrame(
+            {"time": equity_times, "equity": equity_values},
+            schema={"time": pl.Datetime("us", "UTC"), "equity": pl.Float64()},
+        )
+        metrics = _compute_metrics(equity_curve, broker.trades)
+
+        return BacktestResult(
+            equity_curve=equity_curve,
+            trades=broker.trades,
+            event_log=event_log,
+            metrics=metrics,
+            final_position=broker.position,
+            final_cash=broker.cash,
+        )
+
+
+# ─── helpers ────────────────────────────────────────────────────────────────
+
+
+_FILL_PRIORITY: dict[OrderType, int] = {
+    OrderType.STOP: 0,
+    OrderType.STOP_LIMIT: 1,
+    OrderType.MARKET: 2,
+    OrderType.LIMIT: 3,
+}
+
+
+def _fill_priority(broker: SimulatedBroker, order_id: int) -> int:
+    o = broker.get_order(order_id)
+    if o is None:
+        return 99
+    return _FILL_PRIORITY.get(o.type, 99)
+
+
+def _compute_metrics(
+    equity_curve: pl.DataFrame,
+    trades: list[Trade],
+) -> dict[str, float | None]:
+    dd = drawdown_stats(equity_curve)
+    return {
+        "sharpe": sharpe(equity_curve),
+        "sortino": sortino(equity_curve),
+        "calmar": calmar(equity_curve),
+        "max_drawdown": max_drawdown(equity_curve),
+        "drawdown_duration_seconds": dd.duration_seconds,
+        "win_rate": win_rate(trades),
+        "profit_factor": profit_factor(trades),
+        "avg_win": avg_win(trades),
+        "avg_loss": avg_loss(trades),
+        "num_trades": float(len(trades)),
+    }
+
+
+def _force_flatten(
+    broker: SimulatedBroker,
+    last_close: float,
+    event_log: EventLog,
+    when: datetime,
+) -> None:
+    """Synthesise a market fill that closes any remaining net position at
+    `last_close`. Used only when `close_open_positions_at_end=True`."""
+    pos = broker.position
+    if pos.is_flat():
+        return
+    side_to_close = OrderSide.SELL if pos.qty > 0 else OrderSide.BUY
+    fill = Fill(
+        order_id=-1,  # synthetic id, no Order parent
+        time=when,
+        symbol=broker.symbol,
+        side=side_to_close,
+        qty=abs(pos.qty),
+        price=last_close,
+        commission=broker.commission_model.charge(
+            side_to_close, abs(pos.qty), last_close, broker.point_value
+        ),
+        slippage=0.0,
+    )
+    broker.apply_fill(fill)
+    event_log.order_filled(
+        when,
+        {
+            "order_id": -1,
+            "side": fill.side.value,
+            "qty": fill.qty,
+            "price": fill.price,
+            "commission": fill.commission,
+            "synthetic": "force_flatten_at_end",
+        },
+    )
