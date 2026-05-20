@@ -35,8 +35,11 @@ repos:
           - click>=8.1
         args: [--config-file=pyproject.toml]
         files: ^src/
-        # GUI-Module ausnehmen, mypy mit PySide6 ist mühsam
-        exclude: ^src/tradeview/gui/
+        # GUI-Module ausnehmen, mypy mit PySide6 ist mühsam.
+        # cli/gui.py + cli/__init__.py importieren transitiv aus
+        # tradeview.gui — derselbe Grund. Lokales `uv run mypy --strict`
+        # checkt alles in einem Lauf mit den richtigen Stubs.
+        exclude: ^src/tradeview/(gui/|cli/gui\.py$|cli/__init__\.py$)
 
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v3.4.0
