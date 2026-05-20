@@ -14,9 +14,9 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ — Backtest-Engine fertig, im Review.
-**Branch:** `feature/p2-backtest-engine` — PR offen, wartet auf Review
-**Issue:** —
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ — Backtest-Engine fertig, **End-to-End-validiert gegen reale Dukascopy-Daten + Performance-Fix applied**. Wartet auf Merge-Go.
+**Branch:** `feature/p2-backtest-engine` (PR #5)
+**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku)
 
 ---
 
@@ -38,7 +38,7 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🚧 Mitten drin
 
-PR #5 (Phase 2) wartet auf Review.
+PR #5 (Phase 2) wartet auf Merge-Go nach erfolgreichem End-to-End-Validation-Lauf + Performance-Fix.
 
 ## 🔜 Direkt als Nächstes
 
@@ -80,6 +80,8 @@ Vorschlag-Branch: `feature/p3-strategy-api-indicators`.
 - Same-bar SL+TP-Konflikt im Bracket: Engine sortiert Fills nach `(STOP, STOP_LIMIT, MARKET, LIMIT)` Priorität und prüft `order.status is PENDING` vor jedem `apply_fill`. SL fillt zuerst, OCO cancelt TP, TPs raw-fill wird skipped. So bleibt match_orders pure (kein OCO-Wissen) und die Konflikt-Auflösung lebt im Engine.
 - Trade entry-Preis für partial closes nach grown position: Synth-Fill mit `avg_entry_price` statt original fill.price. Sonst driftet Trade.gross_pnl von cash-side realized.
 - Latency-Invariante: Order in `on_bar` hat `time = ctx.now = closed_bar.time + tf.seconds`. Eligibility-Filter `o.time <= s1_bar.time` schließt sie aus der laufenden 1s-Bar aus → frühestens nächster Bar.
+- O(N*T)-Falle bei Pending-Order-Filter: niemals `[o for o in self._orders.values() if o.status is PENDING]`. Separater `set[int]` für PENDING-IDs, alle Status-Transitions durch eine `_set_status`-Chokepoint. Sichtbar erst bei hohen Trade-Counts (V-D Stress: 14.6× drop 1d → 90d ohne Fix). Gleicher Pattern für jeden weiteren Status-Index erwartbar.
+- Pre-Merge Validation-Skripte sind kein Ersatz für Unit-Tests — sie testen Plausibilität gegen echte Daten, nicht Korrektheits-Invarianten. Beide Schichten brauchen wir.
 
 ---
 
@@ -92,3 +94,4 @@ Vorschlag-Branch: `feature/p3-strategy-api-indicators`.
 | 2026-05-19 | 1b | Domain-Types + DataSource Protocol + TickAggregator (batch + incremental) + DukascopyParquetSource + CSVSource + Ingestion-Pipeline + CLI. 122 Tests grün, mypy/ruff sauber. |
 | 2026-05-19 | 1e | BarRepository (get_bars / latest_bar / tail / gap_check) + shared asyncpg pool helper (NUMERIC→float Codec) + BarBuilder (push_tick + push_bar + warmup) mit pflichtigem Equivalence-Test. `tradeview bars head` CLI. 163 Tests grün. |
 | 2026-05-19/20 | 2 | Backtest-Engine vollständig: docs/backtest-semantics.md als Single Source of Truth + Order-Types + Slippage/Commission + Matching mit Hypothesis-Property + EventLog (JSONL+Parquet) + SimulatedBroker mit equity-Disziplin + Metrics + Strategy ABC + BacktestContext + BacktestEngine + 10 Snapshot-Szenarien + Look-ahead-Detektor + Determinismus & Property-Tests. 340 Tests grün. |
+| 2026-05-20 | 2-val | End-to-End-Validierung gegen reale NQ_100-Dukascopy-Daten (7.6M 1s-Bars über 6 Monate). 5 Validation-Skripte unter `tests/integration/validation/`. Report: `docs/phase-2-validation.md`. Korrektheit überall belegt (cash↔trade drift = 0.0 exact über 196 Trades, keine Look-Ahead-Lecks). Performance-Bug `pending_orders O(N*T)` entdeckt und gefixt: 90d-Backtest 16min → 28s, ratio 90d/1d 0.069 → 0.805. Follow-up-Issues #6 (ORDER_PLACED) + #7 (fill-time-spread doc) angelegt. |
