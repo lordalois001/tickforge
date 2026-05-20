@@ -282,4 +282,29 @@ def build_stylesheet() -> str:
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }}
+
+    /* ─── Side toolbar (left rail) ──────────────────────────────── */
+    QToolBar[sidebar="true"] {{
+        background-color: {c.bg_secondary};
+        border: none;
+        border-right: 1px solid {c.border_subtle};
+        spacing: 0px;
+        padding: 0px;
+    }}
+    QToolButton[sidebarButton="true"] {{
+        background-color: transparent;
+        border: none;
+        border-left: 3px solid transparent;
+        color: {c.text_secondary};
+        margin: 0px;
+    }}
+    QToolButton[sidebarButton="true"]:hover {{
+        background-color: {c.bg_hover};
+        color: {c.text_primary};
+    }}
+    QToolButton[sidebarButton="true"][active="true"] {{
+        background-color: {c.bg_selected};
+        border-left: 3px solid {c.accent_primary};
+        color: {c.accent_primary};
+    }}
     """
