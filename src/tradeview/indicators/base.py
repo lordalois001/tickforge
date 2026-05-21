@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import polars as pl
 
@@ -38,9 +38,23 @@ from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
 __all__ = [
     "Indicator",
     "IndicatorCache",
+    "IndicatorPane",
     "assert_batch_equals_incremental",
     "register_indicator",
 ]
+
+
+IndicatorPane = Literal["main", "sub"]
+"""Where the indicator is drawn in the chart UI.
+
+* ``"main"`` — overlaid on the candlestick price scale (moving averages,
+  Bollinger Bands, VWAP — anything denominated in price).
+* ``"sub"`` — separate sub-pane below the chart (oscillators, ranges —
+  anything with a scale that would compress the price axis).
+
+Phase-5 introduces this so the Strategy-Tester replay can route each
+indicator to the right surface without hand-coded type checks.
+"""
 
 
 # ─── Indicator base class ────────────────────────────────────────────────────
@@ -55,6 +69,7 @@ class Indicator(ABC):
     """
 
     INDICATOR_NAME: ClassVar[str] = ""
+    PANE: ClassVar[IndicatorPane] = "sub"
 
     timeframe: Timeframe
     _history: list[float | None]  # per-bar emitted values; index = bar #
