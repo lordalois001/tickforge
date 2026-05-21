@@ -14,13 +14,55 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + **5 ✅ + Validation-Sweep ✅ (gemergt als PR #15 + #17)** — Backtest-Replay live auf main, Phase 5 als "robust für Phase 5b" verifiziert. 28 neue Integration-Tests (E2E + Replay-Flow + GUI-Smoke + Edge-Cases + Perf-Regression), keine Phase-5-Production-Bugs gefunden. CI hat jetzt eine saubere Trennung: `Tests` (gating, slow ausgeschlossen) + `Perf Regression (optional, continue-on-error)` für Hardware-Trend-Monitoring. Per-Hardware-Class Perf-Tabellen in `docs/testing.md`.
-**Branch:** main (P5 + validation-sweep gemergt, kein offener Feature-Branch).
-**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat Phase-2-Reste — als Follow-up-Issue tracken. R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec (Forward-Step + Seek decken die UX). Twin-Y für gemischte Sub-Indikator-Scales (RSI vs MACD) bleibt Phase-8-Design-Item. Fünf Observations aus dem Validation-Sweep für Phase 5b im Report `tests/integration/p5_validation_report.md` §5.
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + 5 ✅ + Validation-Sweep ✅ + **5b-Backend ✅ (gemergt als PR #20)** — Optimizer-Backend live auf main: ABC + Grid/Random/Bayesian + sequenzieller `OptimizerRunner` + paralleler `PoolOptimizerRunner` (ProcessPoolExecutor) + Cache-Layer + Resume-Mechanik mit Strategy-Version-/Engine-Version-Guards + `StrategyContractError`-Class-Definition-Time-Check. Memory-validiert: 0.8 MB Parent-RSS-Growth bei 50 Trials × 4 Workers, 11 MB RSS-Growth über 100 sequenzielle Trials. ~80 neue Tests.
+**Branch:** main (P5b-Backend gemergt, kein offener Feature-Branch). Strategy-Template (`strategies/_template.py`) ist via PR #19 schon auf Phase-3-Vertrag gehoben — Follow-up von Phase 5 erledigt.
+**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec (Forward-Step + Seek decken die UX). Twin-Y für gemischte Sub-Indikator-Scales (RSI vs MACD) bleibt Phase-8-Design-Item. Fünf Observations aus dem Validation-Sweep für Phase 5b im Report `tests/integration/p5_validation_report.md` §5. **Phase 5b GUI** ist der nächste Schritt: Optimizer-Tab im BottomTabs + Cache-Hit-Replay-Info-Box.
 
 ---
 
 ## ✅ Heute / diese Session erledigt
+
+### Phase 5b Backend — Optimizer-Stack (PR #20) ✅
+
+Crash-Recovery-Session (Mac war wegen Memory-Leak mit 132 GB RSS eingefroren) → Backend-Slice komplett gebaut + memory-validiert + gemergt. 12 Commits ahead of main, ~80 neue Tests, mypy --strict + ruff clean.
+
+**Root-Cause des 132-GB-Crashes**: Test-Bug, kein Production-Bug. Zwei Unit-Tests benutzten `iter(lambda: GridSearchOptimizer(space).next_trial(), None)` bzw. `[RandomSearchOptimizer(...).next_trial() for _ in range(5)]`. Lambda/List-Comp konstruiert pro Iteration einen frischen Optimizer, der immer den ersten Trial zurückgibt → Sentinel `None` nie erreicht → unbounded `list()`-Allocator. Production-Code (Optimizer + Runner) ist clean — die Counter-Logik (`_trials_done >= n_trials → None`) ist deterministisch. Lessons-Learned in `progress.md` notiert (siehe "iter(lambda, sentinel) allocation trap").
+
+**Implementiert (in Reihenfolge)**:
+
+1. `tradeview.exceptions.StrategyContractError` + `OptimizerError` + `OptimizerResumeError` als typed exceptions (Plan-Anpassung #3 als Class-Definition-Time-Check).
+2. `Strategy.from_params(params: dict)` + `__init_subclass__` Constructor-Contract-Validation: Strategies müssen no-arg-konstruierbar sein ODER `from_params` overriden — beim Class-Definition wird das geprüft, raises `StrategyContractError`. Test-Helper `_Recording` in `test_lookahead.py` refactored zu no-arg-Konstruktor + `with_check(callback)`-Builder.
+3. `tradeview.optimization.objective`: `Objective` Protocol + 6 built-ins (Sharpe, Calmar, ProfitFactor, TotalPnL, NegativeMaxDrawdown, MetricObjective) + `build_objective(name)`-Factory für Persistence-Roundtrip.
+4. `tradeview.optimization.search_space`: `SearchSpace` + `IntRange`/`FloatRange`/`CategoricalChoices` + `from_strategy(strategy_cls, overrides=...)`-Builder + `.enumerate()`/`.sample(rng)`/`.suggest(trial)`-Hand-offs.
+5. `tradeview.optimization.trial`: `Trial` dataclass + `compute_cache_key(...)`-SHA-256 über (strategy_name, strategy_version, symbol, start, end, params, engine_version, initial_cash). Floats via `repr()` (vermeidet 0.1+0.2-Kollision), bool als "True"/"False" (kollidiert nicht mit int 1).
+6. Migration 0006 `cache_key` + `engine_version` mit partial unique index auf `optimizer_trials(cache_key) WHERE status='completed'`.
+7. `OptimizerRepository`: async write-path für `optimizer_runs`/`optimizer_trials`/`backtest_runs`, `find_cached_trial(cache_key)` für Cache-Short-Circuit, `list_trials(run_id)` für Resume.
+8. `Optimizer` ABC + `GridSearchOptimizer` (deterministisch, exhaust=size) + `RandomSearchOptimizer` (seeded, `n_trials`-bounded) + `BayesianOptimizer` (Optuna TPE, lazy-import).
+9. `BACKTEST_ENGINE_VERSION = "1.0.0"` Konstante in `tradeview.backtest.engine` als canonical source für Cache-Key + Resume-Guard.
+10. `OptimizerRunner` (sequenziell): bars-fetch ONCE, drive `next_trial()` → execute → persist, `gc.collect()` pro Iteration um broker↔ctx-cycle zu brechen, nur compact `Trial`-Records retained. `resume(run_id)` mit strategy_version/engine_version-Drift-Guards → `OptimizerResumeError` (Plan-Anpassungen #2).
+11. `PoolOptimizerRunner` + `pool_worker.py`: ProcessPoolExecutor mit `initializer=init_worker`. Plan-Anpassungen #4/5/6: (a) Workers bekommen `strategy_name` + `plugin_dir`, scannen Registry on init — keine Class-Pickle, (b) Bars als temp-parquet einmal vom Parent geschrieben, Workers lesen on init in module-level state — Zero pickle-traffic per trial, (c) DB-persistence parent-only, Workers liefern compact `_WorkerResult` (metrics + final_cash + trade_count + duration_ms) zurück, Parent INSERTet. Sliding-window submission (`n_workers * 2` in-flight) hält Pool saturated, `optimizer.record()` fired pro Future-Resolve.
+
+**Memory-Validation (Apple Silicon Dev-Machine)**:
+
+| Mode | Trials | Baseline RSS | Final RSS | Growth | Parent tracemalloc peak |
+|---|---|---|---|---|---|
+| Sequential | 100 | 115.8 MB | 126.8 MB | **11.0 MB** | 0.53 MB (1.13× ratio) |
+| Pool × 4 workers | 50 | 136.2 MB | 137.0 MB | **0.8 MB** | 0.47 MB |
+
+Pool parent stays flat weil aller schwerer Memory in Worker-Prozessen lebt; IPC-Hop überträgt nur compact `_WorkerResult` (~100 B pro Trial). Tests assertieren Budgets (RSS < 100/200 MB, tracemalloc peak ratio < 3×) — sind unter `@pytest.mark.slow` und laufen im optional Perf-Regression-CI-Job.
+
+**Plan-Anpassungen Status**:
+
+| # | Anpassung | Wo |
+|---|---|---|
+| 1 | Cache-Hit-Replay UI Info-Box | Backend persistiert `status='cached'` mit original `backtest_run_id` — UI im Frontend-PR |
+| 2 | Resume + Strategy-Version → `OptimizerResumeError` | `runner.py` + `pool_runner.py`, 2 Tests |
+| 3 | `StrategyContractError` via `__init_subclass__` | `strategy/base.py` (Commit `e8faea6`), 7 Tests |
+| 4 | Worker-Boundary: Plugin-Path-Replay statt Class-Pickle | `pool_worker.init_worker` |
+| 5 | Bars-Sharing via Pool-Initializer + temp parquet | `pool_runner._materialise_inputs` + `pool_worker.init_worker` |
+| 6 | DB-Persistence parent-only | Workers liefern `_WorkerResult`, Parent INSERTet |
+
+**Out-of-Scope-Frontend** (separater PR `feature/p5b-optimizer-gui`): Optimizer-Tab im BottomTabs (6. Tab), Param-Range-Editor auto-generiert aus `Strategy.parameters()`, Run-Button + Progress + ETA, Trials-Tabelle mit Cache-Icon-Spalte, Cache-Hit-Replay-Modal ("This trial reused backtest_run_id #X — open original replay / re-run trial?"), 2D-Heatmap-Pane für 2-Param-Räume, optional Optuna-Dashboard-Subprocess-Embed.
 
 ### Phase 5 Validation-Sweep + CI-Trennung (PR #17) ✅
 
@@ -215,14 +257,23 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 ## 🚧 Mitten drin
 
-Nichts offen. PR #17 (Validation-Sweep + CI-Trennung) squash-gemergt, main ist grün, lokaler main gepullt, Feature-Branch lokal+remote gelöscht. Saubere Startposition für Phase 5b.
+Nichts offen. PR #20 (Phase 5b Backend) squash-gemergt, main ist grün, lokaler main gepullt, Feature-Branch lokal+remote gelöscht. Saubere Startposition für Phase 5b Frontend.
 
 ## 🔜 Direkt als Nächstes
 
-1. **Phase 5b (Parameter-Optimizer)** gemäß `docs/roadmap.md`. Param-Klassen (`IntParam`/`FloatParam`/`CategoricalParam`) sind schon aus Phase 3 da; was fehlt: `Optimizer`-ABC, GridSearch/RandomSearch/Bayesian (Optuna mit SQLite-Storage), `ProcessPoolExecutor`-Parallelisierung, Trial-Caching, DB-Persistierung von Optimizer-Runs, plus Optimizer-Fenster im GUI mit Range-Editor + Live-Progress + Result-Tabelle + 2D-Heatmap. Risiken: Overfitting-Schutz (Mindest-Sample-Size), Train/Test-Split-Option, Param-Validation pro Trial.
-2. Strategy-Template (`strategies/_template.py`) Phase-2-Reste reparieren — als kleiner separater Follow-up-PR, nicht in Phase 5b reinmischen.
-3. R-Multiple im Trade-Tooltip braucht SL-Distanz auf Trade-Record — Phase 8 wenn Drawing-Tools die Brackets visualisieren.
-4. Twin-Y / per-series Y-Scaling im OscillatorPane für gemischte Scales (RSI 0-100 + MACD ±0.5) — Phase 8 Design-Call zusammen mit dem Indikator-Editor.
+1. **Phase 5b Frontend** auf neuem Branch `feature/p5b-optimizer-gui`. Spec aus dem Backend-Merge-Sign-off:
+   - Optimizer-Tab als 6. Tab im BottomTabs (zwischen Strategy Tester und Regime Detector).
+   - Config-Form: Strategy-Picker + Method (Grid/Random/Bayesian) + Symbol + Date-Range + Objective + Workers + Trials.
+   - Param-Range-Editor: pro `Strategy.parameters()` automatisch generieren — IntParam zeigt min/max/step, FloatParam dito, CategoricalParam zeigt Options.
+   - Run-Button + Progress-Bar mit Trial-Counter + ETA.
+   - Trials-Tabelle sortierbar nach Objective, cached-Status sichtbar (Cache-Icon-Spalte).
+   - Cache-Hit-Replay-Modal: bei Klick auf "Show in Replay" auf einer cached Trial → "This trial reused backtest_run_id #X. Open original run's replay? [Yes / Re-Run Trial]".
+   - 2D-Heatmap-Pane bei 2-Param-Räumen via pyqtgraph `ImageItem` (Param-Achsen + Objective als Farbskala).
+   - "Open Optuna Dashboard"-Button: startet `optuna-dashboard sqlite://...` als Subprocess, öffnet Browser.
+   - Validation: Optimizer-Tab Smoke-Construct, Strategy-Picker triggert Param-Range-Editor-Regeneration, Run-Button mit Mock-Strategy crash-frei, Screenshot mit echtem Run-Result im PR.
+   - Nicht in dieser Slice: Parameter-Importance-Plot (5b+ optional), Walk-Forward-Visualisierung (Phase 5c).
+2. R-Multiple im Trade-Tooltip braucht SL-Distanz auf Trade-Record — Phase 8 wenn Drawing-Tools die Brackets visualisieren.
+3. Twin-Y / per-series Y-Scaling im OscillatorPane für gemischte Scales (RSI 0-100 + MACD ±0.5) — Phase 8 Design-Call zusammen mit dem Indikator-Editor.
 
 ## ❓ Offene Fragen / Entscheidungen
 
@@ -281,3 +332,4 @@ Nichts offen. PR #17 (Validation-Sweep + CI-Trennung) squash-gemergt, main ist g
 | 2026-05-21 | 4-UI-merge | Vor dem Merge entdeckt: CI ist seit Phase 3 rot, P3+P4 wurden trotzdem gemergt. Zwei verschiedene Ursachen aufgeräumt in PR #13 (`chore/ci-gui-test-deps`): (a) Ubuntu-Runner ohne Qt-System-Libs — PySide6-Import in `tests/unit/gui/conftest.py` crashte mit `libEGL.so.1` schon zur Collection-Time; Fix via `apt-get install` der 12 nötigen Qt-Deps + `QT_QPA_PLATFORM=offscreen`. (b) Stale lokales Ruff-Cache versteckte I001 in `detectors/_template.py` + `strategies/_template.py`; `ruff check --no-cache .` reproduzierte sofort, `--fix` löste in einer Zeile pro File. Beides bundled in PR #13, squash-gemergt. Danach `feature/p4-ui-tradingview-look` auf neuen main rebased, beide CI-Jobs grün (1m18s + 2m7s), PR #12 squash-gemergt. Erste grüne CI seit `feat: Phase 2 — Backtest Engine (#5)`. |
 | 2026-05-21 | 5 | Phase 5 (Backtest-Replay) komplett implementiert: `Indicator.PANE` class-attr, `BacktestRunner` QThread + `progress_callback` im Engine, `BacktestResult.indicator_cache` exponiert, `ReplayController` state-machine (forward + seek, kein backwards per Spec), `compute_indicator_series` mit `Indicator.batch_compute` post-run, `TradeMarkerOverlay` via `pg.ScatterPlotItem` mit `format_trade_tooltip` (Long/Short × Entry/Exit, P&L-colored), `EquityCurvePane` + `OscillatorPane` (X-linked, replay-cursor-aware), `MetricsView` + `TradeListView` (filter All/Profitable/Lossy) + `OrderBookStub` (Phase-7 stub) im Output-Tab, `ReplayControls` (Play/Stop/Step + Speed-Combo + Timeline-Slider), `StrategyTesterTab` Input-UI, MainWindow-Wiring (RunRequest → async Bar-Fetch → QThread → load ReplayController → fan-out tickChanged). 643 unit tests grün, mypy --strict + ruff clean. Validation gegen 1mo NQ_100: 58 trades / +$16,388.45 final P&L; ReplayController bei MAX: 2,928 bars/sec (target 1,000). 4 PR-Screenshots gegen reale Daten. PR #15 squash-gemergt mit grüner CI (Lint 1m17s + Tests 2m17s). |
 | 2026-05-21 | 5-val | Phase-5 Vollständigkeits-Check vor Phase 5b. 28 neue Integration-Tests in `tests/integration/test_p5_*.py` (E2E + Replay-Flow + GUI-Smoke + Edge-Cases + Perf-Regression). Keine Phase-5-Production-Bugs gefunden; Verdict-Report `tests/integration/p5_validation_report.md` mit Per-Hardware-Performance-Zahlen + 5 Observations für Phase 5b. CI-Tuning beim ersten Push: Perf-Targets sind für Apple-Silicon-Dev-Hardware (~130k bars/sec) kalibriert, GH-Actions schafft nur ~50k — gefixt mit `pyproject.toml addopts += "-m not slow"` + separater optionaler `Perf Regression` Job mit `continue-on-error: true` + `docs/testing.md` mit Per-Hardware-Class-Tabellen. PR #17 final: Lint+Tests grün gating, Perf rot non-gating wie designed. Merge-Pattern für hardware-sensitive Tests etabliert. |
+| 2026-05-21 | 5b-backend | Phase 5b Backend komplett nach Crash-Recovery (Mac eingefroren mit 132 GB RSS — Test-Bug, kein Prod-Bug). Optimizer-ABC + GridSearch/RandomSearch/Bayesian(Optuna-TPE) + `OptimizerRunner` sequenziell + `PoolOptimizerRunner` parallel (ProcessPoolExecutor mit initializer-based Bars-Sharing via temp parquet + DB-Persistence parent-only + Plugin-Path-Replay statt Class-Pickle). `Trial`-Cache mit SHA-256 cache_key (params + strategy_version + engine_version + start/end + initial_cash). Resume-Mechanik mit Strategy-Version-/Engine-Version-Guards → `OptimizerResumeError`. `Strategy.__init_subclass__` validiert `from_params`-Vertrag at class-definition time. 6 Plan-Anpassungen umgesetzt (Cache-Hit-UI Backend-Side ready, UI im Frontend-PR). Memory-validiert: 11 MB RSS-Growth bei 100 sequenziellen Trials, **0.8 MB** Parent-RSS-Growth bei 50 Trials × 4 Workers (Pool-Architektur korrekt — alle schweren Allocations in Worker-Prozessen). ~80 neue Tests, alle 746 Tests grün, mypy --strict + ruff clean. PR #20 squash-gemergt mit Lint+Tests grün (Perf-Job non-gating). Lessons-Learned: `iter(lambda: Constructor().method(), sentinel)` = Allocation-Bombe (frischer Konstruktor pro Iteration → Sentinel nie erreicht → unbounded list). Detailliert in Notizen-Sektion. |
