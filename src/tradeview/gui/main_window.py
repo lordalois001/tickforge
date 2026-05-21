@@ -570,7 +570,11 @@ class MainWindow(QMainWindow):
         runner.start()
 
     def _on_run_finished(self, result: BacktestResult) -> None:
-        # Reveal the replay surface.
+        # Reveal the replay surface. Splitter sizes don't auto-resize
+        # when a hidden child becomes visible, so we re-apply explicit
+        # sizes to give equity + (optionally) oscillator room. The
+        # chart-stack proportions land around 50/15/25/10 — chart still
+        # dominates, oscillator gets the smallest slice when on.
         self.equity_pane.setVisible(True)
         self.replay_controls.setVisible(True)
 
@@ -598,8 +602,10 @@ class MainWindow(QMainWindow):
                 series_by_id={s.handle_id: s.values for s in bundle.sub},
             )
             self.oscillator_pane.setVisible(True)
+            self._splitter.setSizes([520, 130, 220, 130])
         else:
             self.oscillator_pane.setVisible(False)
+            self._splitter.setSizes([580, 140, 280, 0])
 
         # Output-tab data.
         self.metrics_view.load_result(
