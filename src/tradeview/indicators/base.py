@@ -195,6 +195,22 @@ class IndicatorCache:
     def __len__(self) -> int:
         return len(self._cache)
 
+    def handles(self) -> list[tuple[str, dict[str, Any], Timeframe]]:
+        """Inventory the cached instances as `(name, params, timeframe)`.
+
+        Used by Phase-5 replay to know which indicators to recompute
+        per bar for the overlay; we never expose the live instances
+        directly because their `_history` is incrementally fed and the
+        replay would otherwise leak across runs.
+        """
+        return [(name, dict(params), tf) for (name, params, tf) in self._cache]
+
+    def instances(self) -> list[Indicator]:
+        """Iterator over cached indicator instances. Phase-5 needs read
+        access to ``_history`` after the run, which is fine because the
+        cache itself becomes read-only once the engine returns."""
+        return list(self._cache.values())
+
 
 # ─── Equivalence test helper ────────────────────────────────────────────────
 

@@ -53,6 +53,7 @@ from tradeview.backtest.types import Fill, OrderSide, OrderStatus, OrderType, Po
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
 from tradeview.data.types import Bar, SymbolInfo, Timeframe
+from tradeview.indicators.base import IndicatorCache
 from tradeview.strategy.context import BacktestContext
 
 if TYPE_CHECKING:
@@ -64,7 +65,13 @@ __all__ = ["BacktestEngine", "BacktestResult"]
 
 @dataclass(frozen=True, slots=True)
 class BacktestResult:
-    """Output of one engine run. Frozen — callers can keep references safely."""
+    """Output of one engine run. Frozen — callers can keep references safely.
+
+    ``indicator_cache`` carries the live indicator instances the
+    strategy used during the run. Phase 5 replay reaches into it to
+    recompute per-bar series via ``batch_compute`` so the overlay can
+    follow the playback cursor without re-running the strategy.
+    """
 
     equity_curve: pl.DataFrame
     trades: list[Trade]
@@ -72,6 +79,7 @@ class BacktestResult:
     metrics: dict[str, float | None]
     final_position: Position
     final_cash: float
+    indicator_cache: IndicatorCache | None = None
 
 
 @dataclass(slots=True)
@@ -320,6 +328,7 @@ class BacktestEngine:
             metrics=metrics,
             final_position=broker.position,
             final_cash=broker.cash,
+            indicator_cache=ctx.indicator_cache,
         )
 
 
