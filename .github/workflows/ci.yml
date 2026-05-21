@@ -107,3 +107,75 @@ jobs:
         with:
           name: coverage-html
           path: htmlcov/
+
+  perf:
+    name: Perf Regression (optional)
+    runs-on: ubuntu-latest
+    # Information-only: throughput targets are calibrated for dev
+    # hardware (Apple Silicon ~130 k bars/sec). GitHub Actions runners
+    # sit around 50 k bars/sec on the SMA path, so this job surfaces
+    # regression *trends* rather than gating merges. Set
+    # `continue-on-error: true` so red here doesn't block the PR.
+    continue-on-error: true
+    services:
+      timescaledb:
+        image: timescale/timescaledb:latest-pg16
+        env:
+          POSTGRES_DB: tradeview_test
+          POSTGRES_USER: tradeview
+          POSTGRES_PASSWORD: testpass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tradeview"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: tradeview_test
+      DB_USER: tradeview
+      DB_PASSWORD: testpass
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GUI runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libegl1 \
+            libxkbcommon0 \
+            libdbus-1-3 \
+            libfontconfig1 \
+            libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-randr0 \
+            libxcb-render-util0 \
+            libxcb-shape0 \
+            libxcb-xkb1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Run migrations
+        run: uv run alembic upgrade head
+
+      - name: Run perf tests
+        # Override the default `-m "not slow"` (set in pyproject.toml)
+        # so the slow-marked perf tests actually execute here.
+        run: uv run pytest -ra -m slow -s

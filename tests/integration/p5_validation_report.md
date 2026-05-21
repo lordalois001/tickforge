@@ -101,12 +101,24 @@ Ready to open Phase 5b. The four "Observations" above are notes for the Optimize
 ## 7. Commands to reproduce
 
 ```bash
+# Fast sweep — perf-regression skipped (the default; matches CI Tests job):
 uv run pytest tests/integration/test_p5_e2e_backtest_run.py \
               tests/integration/test_p5_replay_flow.py \
               tests/integration/test_p5_gui_smoke.py \
               tests/integration/test_p5_edge_cases.py \
-              tests/integration/test_p5_perf_regression.py \
               -v --no-header
+
+# Perf regression — explicit:
+uv run pytest -m slow tests/integration/test_p5_perf_regression.py -v -s
 ```
 
-Or just `uv run pytest tests/integration/` to run the full integration suite (incl. the existing DB-backed tests).
+`tests/integration/test_p5_perf_regression.py` is marked
+`pytest.mark.slow` and excluded from the default sweep (the `addopts`
+in `pyproject.toml` carries `-m "not slow"`). CI runs the slow tests
+in a separate `Perf Regression (optional)` job with
+`continue-on-error: true` — that surfaces regression trends without
+gating merges, because the perf targets are calibrated for dev
+hardware (~130 k bars/sec on Apple Silicon) and a stock GitHub
+Actions runner sits at ~50 k bars/sec for the same workload. See
+`docs/testing.md` for the per-hardware-class number tables and when
+to update the targets.

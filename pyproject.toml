@@ -141,10 +141,15 @@ addopts = [
     "--cov=tradeview",
     "--cov-report=term-missing",
     "--cov-report=html",
+    # Exclude perf-regression / hardware-sensitive tests from the
+    # default sweep. CI runs them in a separate optional job and we
+    # run them explicitly via `pytest -m slow` when auditing perf.
+    "-m",
+    "not slow",
 ]
 markers = [
     "integration: integration tests requiring TimescaleDB",
-    "slow: slow tests (excluded by default)",
+    "slow: slow / hardware-sensitive tests (run explicitly via `pytest -m slow`)",
 ]
 
 [tool.coverage.run]
