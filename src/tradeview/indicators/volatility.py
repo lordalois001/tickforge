@@ -40,6 +40,8 @@ class BollingerBands(Indicator):
     the empirical drift over 16 k NQ M5 bars.
     """
 
+    PANE = "main"
+
     def __init__(
         self,
         *,

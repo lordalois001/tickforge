@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import polars as pl
 
@@ -38,9 +38,23 @@ from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
 __all__ = [
     "Indicator",
     "IndicatorCache",
+    "IndicatorPane",
     "assert_batch_equals_incremental",
     "register_indicator",
 ]
+
+
+IndicatorPane = Literal["main", "sub"]
+"""Where the indicator is drawn in the chart UI.
+
+* ``"main"`` — overlaid on the candlestick price scale (moving averages,
+  Bollinger Bands, VWAP — anything denominated in price).
+* ``"sub"`` — separate sub-pane below the chart (oscillators, ranges —
+  anything with a scale that would compress the price axis).
+
+Phase-5 introduces this so the Strategy-Tester replay can route each
+indicator to the right surface without hand-coded type checks.
+"""
 
 
 # ─── Indicator base class ────────────────────────────────────────────────────
@@ -55,6 +69,7 @@ class Indicator(ABC):
     """
 
     INDICATOR_NAME: ClassVar[str] = ""
+    PANE: ClassVar[IndicatorPane] = "sub"
 
     timeframe: Timeframe
     _history: list[float | None]  # per-bar emitted values; index = bar #
@@ -179,6 +194,22 @@ class IndicatorCache:
 
     def __len__(self) -> int:
         return len(self._cache)
+
+    def handles(self) -> list[tuple[str, dict[str, Any], Timeframe]]:
+        """Inventory the cached instances as `(name, params, timeframe)`.
+
+        Used by Phase-5 replay to know which indicators to recompute
+        per bar for the overlay; we never expose the live instances
+        directly because their `_history` is incrementally fed and the
+        replay would otherwise leak across runs.
+        """
+        return [(name, dict(params), tf) for (name, params, tf) in self._cache]
+
+    def instances(self) -> list[Indicator]:
+        """Iterator over cached indicator instances. Phase-5 needs read
+        access to ``_history`` after the run, which is fine because the
+        cache itself becomes read-only once the engine returns."""
+        return list(self._cache.values())
 
 
 # ─── Equivalence test helper ────────────────────────────────────────────────

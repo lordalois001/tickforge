@@ -26,7 +26,7 @@ identical `BacktestResult` objects given identical inputs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -53,6 +53,7 @@ from tradeview.backtest.types import Fill, OrderSide, OrderStatus, OrderType, Po
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
 from tradeview.data.types import Bar, SymbolInfo, Timeframe
+from tradeview.indicators.base import IndicatorCache
 from tradeview.strategy.context import BacktestContext
 
 if TYPE_CHECKING:
@@ -64,7 +65,13 @@ __all__ = ["BacktestEngine", "BacktestResult"]
 
 @dataclass(frozen=True, slots=True)
 class BacktestResult:
-    """Output of one engine run. Frozen — callers can keep references safely."""
+    """Output of one engine run. Frozen — callers can keep references safely.
+
+    ``indicator_cache`` carries the live indicator instances the
+    strategy used during the run. Phase 5 replay reaches into it to
+    recompute per-bar series via ``batch_compute`` so the overlay can
+    follow the playback cursor without re-running the strategy.
+    """
 
     equity_curve: pl.DataFrame
     trades: list[Trade]
@@ -72,6 +79,7 @@ class BacktestResult:
     metrics: dict[str, float | None]
     final_position: Position
     final_cash: float
+    indicator_cache: IndicatorCache | None = None
 
 
 @dataclass(slots=True)
@@ -121,6 +129,7 @@ class BacktestEngine:
         slippage: SlippageModel | None = None,
         commission: CommissionModel | None = None,
         close_open_positions_at_end: bool = False,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> BacktestResult:
         """Pure, sync entry point. Snapshot tests use this with hand-crafted
         bar sequences; production callers go through `run` which fetches
@@ -172,7 +181,13 @@ class BacktestEngine:
             strategy.on_start(ctx)
             on_start_fired = True
 
-        for s1_bar in bars:
+        total_bars = len(bars)
+        # Report progress at most ~100 times per run so the callback cost
+        # stays a rounding error even on 8M-bar runs. The signal cadence is
+        # ceil(total/100); the UI smooths the progress bar anyway.
+        progress_step = max(1, total_bars // 100)
+
+        for bar_idx, s1_bar in enumerate(bars):
             ctx.set_clock(s1_bar.time)
             ctx.set_mark_price(s1_bar.close)
 
@@ -284,6 +299,11 @@ class BacktestEngine:
             equity_times.append(bar_close_time)
             equity_values.append(broker.equity(mark_price=s1_bar.close))
 
+            if progress_callback is not None and (
+                bar_idx % progress_step == 0 or bar_idx == total_bars - 1
+            ):
+                progress_callback(bar_idx + 1, total_bars)
+
         # End of bars: optionally flatten open positions at the last close.
         if close_open_positions_at_end and not broker.position.is_flat():
             last_close = bars[-1].close if bars else 0.0
@@ -308,6 +328,7 @@ class BacktestEngine:
             metrics=metrics,
             final_position=broker.position,
             final_cash=broker.cash,
+            indicator_cache=ctx.indicator_cache,
         )
 
 

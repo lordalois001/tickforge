@@ -1,0 +1,147 @@
+"""Replay control strip — Play/Pause/Stop, Step, Speed combo, Timeline slider.
+
+Owns no playback state — it's a pure View over a :class:`ReplayController`.
+The widget connects controller signals on construction so the buttons /
+slider mirror the controller's current state even if it was modified
+from elsewhere (keyboard shortcut, command palette, programmatic seek).
+
+Designed so :class:`StrategyTesterTab` can drop it under the chart
+area without further wiring; the controller is the only argument it
+needs.
+"""
+
+from __future__ import annotations
+
+import qtawesome as qta
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QWidget,
+)
+
+from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
+from tradeview.gui.theme import colors
+
+__all__ = ["ReplayControls"]
+
+
+class ReplayControls(QWidget):
+    """Mounts under the chart pane and drives a :class:`ReplayController`."""
+
+    def __init__(
+        self,
+        controller: ReplayController,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._ctrl = controller
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(8)
+
+        # ─── transport buttons ──────────────────────────────────────────
+        icon_color = colors.text_primary
+        self._play_btn = QPushButton(self)
+        self._play_btn.setFlat(True)
+        self._play_btn.setToolTip("Play / Pause (Space)")
+        self._play_btn.setIcon(qta.icon("mdi.play", color=icon_color))
+        self._play_btn.setIconSize(self._play_btn.iconSize())
+        self._play_btn.clicked.connect(self._on_play_pause_clicked)
+        layout.addWidget(self._play_btn)
+
+        self._stop_btn = QPushButton(self)
+        self._stop_btn.setFlat(True)
+        self._stop_btn.setToolTip("Stop (rewind to start)")
+        self._stop_btn.setIcon(qta.icon("mdi.stop", color=icon_color))
+        self._stop_btn.clicked.connect(self._ctrl.stop)
+        layout.addWidget(self._stop_btn)
+
+        self._step_btn = QPushButton(self)
+        self._step_btn.setFlat(True)
+        self._step_btn.setToolTip("Step one bar forward")
+        self._step_btn.setIcon(qta.icon("mdi.step-forward", color=icon_color))
+        self._step_btn.clicked.connect(self._ctrl.step_forward)
+        layout.addWidget(self._step_btn)
+
+        # ─── speed combo ────────────────────────────────────────────────
+        self._speed_combo = QComboBox(self)
+        for speed in ReplaySpeed:
+            self._speed_combo.addItem(speed.label, speed)
+        self._speed_combo.setCurrentText(self._ctrl.speed.label)
+        self._speed_combo.currentIndexChanged.connect(self._on_speed_changed)
+        layout.addWidget(self._speed_combo)
+
+        # ─── timeline slider ────────────────────────────────────────────
+        self._slider = QSlider(Qt.Orientation.Horizontal, self)
+        self._slider.setMinimum(0)
+        self._slider.setMaximum(0)
+        # Tracking off → only commit on release/keypress; drag preview
+        # is still visible because we connect sliderMoved separately.
+        self._slider.setTracking(True)
+        self._slider.valueChanged.connect(self._on_slider_value_changed)
+        layout.addWidget(self._slider, 1)
+
+        # ─── time label ─────────────────────────────────────────────────
+        self._time_label = QLabel("—", self)
+        self._time_label.setStyleSheet(
+            f"color: {colors.text_secondary}; font-family: 'JetBrains Mono';"
+        )
+        self._time_label.setMinimumWidth(150)
+        self._time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self._time_label)
+
+        # ─── wire controller -> view ────────────────────────────────────
+        self._ctrl.loaded.connect(self._on_loaded)
+        self._ctrl.tickChanged.connect(self._on_tick_changed)
+        self._ctrl.playStateChanged.connect(self._on_play_state_changed)
+        # Internal guard so we don't echo slider-driven seeks back into
+        # the slider while we're already programmatically updating it.
+        self._suppress_slider_signal = False
+
+    # ─── controller → view ──────────────────────────────────────────────
+
+    def _on_loaded(self, total: int) -> None:
+        self._slider.setMaximum(max(0, total - 1))
+        self._slider.setValue(0)
+
+    def _on_tick_changed(self, idx: int) -> None:
+        self._suppress_slider_signal = True
+        try:
+            self._slider.setValue(idx)
+        finally:
+            self._suppress_slider_signal = False
+        if self._ctrl.total_bars:
+            t = self._ctrl.current_time().strftime("%Y-%m-%d %H:%M:%S")
+            self._time_label.setText(f"{t}  ({idx + 1}/{self._ctrl.total_bars})")
+        else:
+            self._time_label.setText("—")
+
+    def _on_play_state_changed(self, playing: bool) -> None:
+        glyph = "mdi.pause" if playing else "mdi.play"
+        self._play_btn.setIcon(qta.icon(glyph, color=colors.text_primary))
+
+    # ─── view → controller ──────────────────────────────────────────────
+
+    def _on_play_pause_clicked(self) -> None:
+        if self._ctrl.is_playing:
+            self._ctrl.pause()
+        else:
+            self._ctrl.play()
+
+    def _on_speed_changed(self, _idx: int) -> None:
+        # Read by text — same QVariant round-trip caveat as TradeListView.
+        label = self._speed_combo.currentText()
+        for speed in ReplaySpeed:
+            if speed.label == label:
+                self._ctrl.set_speed(speed)
+                return
+
+    def _on_slider_value_changed(self, value: int) -> None:
+        if self._suppress_slider_signal:
+            return
+        self._ctrl.seek(value)

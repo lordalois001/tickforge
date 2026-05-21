@@ -34,6 +34,8 @@ class VWAP(Indicator):
     session reset (not implemented in Phase 3).
     """
 
+    PANE = "main"
+
     def __init__(self, *, timeframe: Timeframe) -> None:
         super().__init__(timeframe=timeframe)
         self._sum_pv: float = 0.0

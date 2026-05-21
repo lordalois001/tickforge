@@ -24,6 +24,8 @@ __all__ = ["EMA", "SMA", "WMA"]
 class SMA(Indicator):
     """Simple Moving Average over the last `period` closes."""
 
+    PANE = "main"
+
     def __init__(self, *, timeframe: Timeframe, period: int) -> None:
         if period <= 0:
             raise ValueError(f"SMA: period must be > 0, got {period}")
@@ -59,6 +61,8 @@ class EMA(Indicator):
     `ema_t = alpha * close_t + (1 - alpha) * ema_{t-1}` with
     `alpha = 2 / (period + 1)`.
     """
+
+    PANE = "main"
 
     def __init__(self, *, timeframe: Timeframe, period: int) -> None:
         if period <= 0:
@@ -108,6 +112,8 @@ class WMA(Indicator):
 
     `wma_t = sum(close_{t-period+i} * i for i in 1..period) / sum(1..period)`.
     """
+
+    PANE = "main"
 
     def __init__(self, *, timeframe: Timeframe, period: int) -> None:
         if period <= 0:
