@@ -313,6 +313,122 @@ def test_optimizer_trial_cascades_on_run_delete(
         assert row is not None and row[0] == 0
 
 
+def test_optimizer_trials_cache_key_partial_unique_index(
+    raw_conn: psycopg.Connection, clean_data: None
+) -> None:
+    """Migration 0006: only `cache_key` rows with status='completed' are
+    constrained to be unique. Two completed trials with the same key
+    violate; same key with one row 'failed' is allowed (the failure can
+    be retried, the success is canonical)."""
+    sid = _insert_symbol(raw_conn, "ES")
+    with raw_conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO optimizer_runs
+                (strategy_name, symbol_id, method, objective,
+                 start_time, end_time, search_space, status)
+            VALUES ('s', %s, 'grid', 'sharpe', %s, %s, '{}'::jsonb, 'completed')
+            RETURNING id
+            """,
+            (
+                sid,
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+            ),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        run_id = row[0]
+
+        # First completed trial with cache_key="K" — fine.
+        cur.execute(
+            """
+            INSERT INTO optimizer_trials
+                (optimizer_run_id, trial_number, params, status, cache_key)
+            VALUES (%s, 0, '{}'::jsonb, 'completed', 'K')
+            """,
+            (run_id,),
+        )
+        # Second completed with same cache_key — must violate.
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            cur.execute(
+                """
+                INSERT INTO optimizer_trials
+                    (optimizer_run_id, trial_number, params, status, cache_key)
+                VALUES (%s, 1, '{}'::jsonb, 'completed', 'K')
+                """,
+                (run_id,),
+            )
+
+
+def test_optimizer_trials_cache_key_failed_trial_does_not_block_completed(
+    raw_conn: psycopg.Connection, clean_data: None
+) -> None:
+    """A failed trial with `cache_key="X"` does NOT prevent a later
+    completed trial from claiming the same key (the failure can be
+    retried)."""
+    sid = _insert_symbol(raw_conn, "ES")
+    with raw_conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO optimizer_runs
+                (strategy_name, symbol_id, method, objective,
+                 start_time, end_time, search_space, status)
+            VALUES ('s', %s, 'grid', 'sharpe', %s, %s, '{}'::jsonb, 'completed')
+            RETURNING id
+            """,
+            (
+                sid,
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+            ),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        run_id = row[0]
+        cur.execute(
+            """
+            INSERT INTO optimizer_trials
+                (optimizer_run_id, trial_number, params, status, cache_key)
+            VALUES (%s, 0, '{}'::jsonb, 'failed', 'X')
+            """,
+            (run_id,),
+        )
+        # Same cache_key, completed — must succeed.
+        cur.execute(
+            """
+            INSERT INTO optimizer_trials
+                (optimizer_run_id, trial_number, params, status, cache_key)
+            VALUES (%s, 1, '{}'::jsonb, 'completed', 'X')
+            """,
+            (run_id,),
+        )
+
+
+def test_optimizer_runs_has_engine_version_column(
+    raw_conn: psycopg.Connection, clean_data: None
+) -> None:
+    sid = _insert_symbol(raw_conn, "ES")
+    with raw_conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO optimizer_runs
+                (strategy_name, symbol_id, method, objective,
+                 start_time, end_time, search_space, status, engine_version)
+            VALUES ('s', %s, 'grid', 'sharpe', %s, %s, '{}'::jsonb, 'running', '1.0')
+            RETURNING id, engine_version
+            """,
+            (
+                sid,
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+            ),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        assert row[1] == "1.0"
+
+
 def test_status_check_constraint_rejects_unknown(
     raw_conn: psycopg.Connection, clean_data: None
 ) -> None:
