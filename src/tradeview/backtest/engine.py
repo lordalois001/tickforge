@@ -60,7 +60,19 @@ if TYPE_CHECKING:
     from tradeview.data.storage.repository import BarRepository
     from tradeview.strategy.base import Strategy
 
-__all__ = ["BacktestEngine", "BacktestResult"]
+__all__ = ["BACKTEST_ENGINE_VERSION", "BacktestEngine", "BacktestResult"]
+
+BACKTEST_ENGINE_VERSION = "1.0.0"
+"""Semantic version of the backtest engine's observable behaviour.
+
+Bumped whenever the matching loop, broker rules, slippage/commission
+semantics, or metric formulas change in a way that would alter the
+output of an existing strategy on existing data. Used as a cache-key
+ingredient (`Trial.cache_key`) and persisted on each optimizer run
+(`optimizer_runs.engine_version`) — a resume against a row with a
+different value hard-fails via `OptimizerResumeError`, since silently
+mixing pre- and post-bump trials would corrupt the comparison.
+"""
 
 
 @dataclass(frozen=True, slots=True)
