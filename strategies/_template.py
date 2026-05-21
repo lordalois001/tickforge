@@ -6,7 +6,6 @@ Files starting with underscore are ignored by the strategy discovery.
 from __future__ import annotations
 
 from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-
 from tradeview.strategy import Strategy, StrategyContext
 
 
