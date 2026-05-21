@@ -14,13 +14,21 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + **4-UI ✅** — TradingView-Look-Modernisierung fertig. Linke Icon-Toolbar, restructured Top-Bar mit Search-Field und Segmented-TF, DateTime-X-Axis + Y-rechts + Current-Price-Tag, Custom VolumeItem (BarGraphItem-Bug gefixt) mit kompakter K/M-Y-Axis, Bottom-Tabs-Strip (5 Phase-Stubs), modernisierter Crosshair, hidden Menubar + Settings-Popup.
-**Branch:** `feature/p4-ui-tradingview-look` (PR-Bereit, Before/After-Screenshots in `docs/phase-4-screenshots/before/` + `after/`)
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + **4-UI ✅ (gemergt als PR #12)** + **CI-Cleanup ✅ (PR #13)** — TradingView-Look-Modernisierung live auf main. CI ist zum ersten Mal seit Phase 2 wieder grün — vorher hatten libEGL (Linux-Qt-Deps) und ein stale Ruff-Cache zwei verschiedene Failures versteckt, durch die P3 und P4 mit roter CI gemergt wurden.
+**Branch:** main (P4-UI gemergt, kein offener Feature-Branch).
 **Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat Phase-2-Reste — als Follow-up-Issue tracken. Date-Picker für Chart-Range (statt hartkodierten 90 Tage) bleibt für Phase 5+.
 
 ---
 
 ## ✅ Heute / diese Session erledigt
+
+### CI-Cleanup (PR #13) ✅ — erste grüne CI seit Phase 2
+
+Vor dem P4-UI-Merge entdeckt: CI war seit Phase 3 dauerhaft rot. Beide Failures waren nicht durch den jeweiligen PR eingeführt, sondern verstecktes Infrastruktur-Debt:
+
+- **libEGL.so.1 missing** im Test-Job: `ubuntu-latest` shipt die Qt-System-Libs nicht. PySide6-Import (in `tests/unit/gui/conftest.py`) crashte schon zur Collection-Time. Fix: `apt-get install -y libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xkb1` vor `uv sync`. Defensive xcb-* Liste — PySide6 zieht je nach Test-Pfad weitere nach, billiger über-listen als zwei Runden later. Plus `QT_QPA_PLATFORM=offscreen` als Job-env-Var für headless GUI-Tests. `if: runner.os == 'Linux'` falls wir später multi-OS-Matrix bauen.
+- **Ruff I001 in `_template.py`-Files**: `detectors/_template.py` + `strategies/_template.py` hatten eine Leerzeile zwischen zwei `from tradeview.*`-Imports. Mit `src = ["src", "tests"]` sind beide first-party und gehören zur gleichen isort-Gruppe. **Lokales `ruff check .` reportete grün — Cache-Lie**. Mit `--no-cache` reproduzierte sich die CI-Meldung sofort. Reflex für die Zukunft: bei CI-vs-lokal-Diskrepanzen IMMER `--no-cache` als ersten Test.
+- Bundled in eine PR, weil beide das selbe Ziel verfolgten (CI wieder grün machen). Beide Fixes minimal-invasiv, keine Source-Code-Änderung außer den Template-Blanklines.
 
 ### Phase 4-UI — TradingView-Look-Modernisierung ✅
 
@@ -152,14 +160,13 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 ## 🚧 Mitten drin
 
-Phase 4 inhaltlich fertig, **PR-Eröffnung als nächster Schritt**. Branch `feature/p4-gui-grundgeruest` ist gepusht und grün, 3 Screenshots committed.
+Nichts offen. PR #13 (CI-Cleanup) + PR #12 (P4-UI) sind beide squash-gemergt, main ist grün, lokaler main ist gepullt. Saubere Startposition für Phase 5.
 
 ## 🔜 Direkt als Nächstes
 
-1. PR für Phase 4 öffnen — Titel `feat(gui): Phase 4 — GUI-Grundgerüst`. Screenshots im PR-Body verlinken; qasync-statt-QtAsyncio-Entscheidung begründen.
-2. Strategy-Template (`strategies/_template.py`) als Follow-up reparieren — siehe Phase-3-Notiz.
-3. Volume-Pane bullish/bearish-Brushes: BarGraphItem ignoriert per-Bar-brushes-Liste in dieser pyqtgraph-Version. Workaround: pro Bar einzelnes Rect über ein eigenes GraphicsItem zeichnen (analog zu CandlestickItem), oder Upgrade testen. Polish-Item für Phase 5.
-4. Nach Merge: Phase 5 (Backtest-Replay) gemäß `docs/roadmap.md`. Hier kommt das stretch-goal "Indikator-Overlay auf Chart" natürlich rein, weil Strategy-Run und Indikator-Werte zusammenkommen.
+1. **Phase 5 (Backtest-Replay)** gemäß `docs/roadmap.md`. Replay-Controller mit Play/Pause/Speed, Timeline-Slider, Trade-Marker, Equity-Curve-Pane, Order-Book-Pane, Schritt-für-Schritt-Modus. Hier kommt das stretch-goal "Indikator-Overlay auf Chart" natürlich rein, weil Strategy-Run und Indikator-Werte zusammenkommen.
+2. Strategy-Template (`strategies/_template.py`) hat noch Phase-2-Reste (z.B. `Strategy`-Class statt der finalen Phase-3-API-Variante mit `on_bar`-Signature). Follow-up-Issue tracken, nicht ad-hoc in Phase 5 mit-fixen.
+3. Date-Picker für Chart-Range (statt hartkodierten 90 Tage) — kleines UI-Item das natürlich in Phase 5 mit dem Replay-Slider zusammenfällt.
 
 ## ❓ Offene Fragen / Entscheidungen
 
@@ -195,6 +202,8 @@ Phase 4 inhaltlich fertig, **PR-Eröffnung als nächster Schritt**. Branch `feat
 - on_fill-Reversal-Split: Engine misst `prev_qty = position.qty` vor `apply_fill`, `new_qty` danach. Wenn `prev_qty != 0 and new_qty != 0 and sign(prev_qty) != sign(new_qty)`: künstliche close_fill + open_fill (commission nur im close_fill, nicht doppelt) und zweimal on_fill — close mit Trade, open mit None.
 - **`strftime("%b")` ist locale-sensitive** — gibt "März" auf DE-Systemen statt "Mar". Für UI-Code mit fixer Sprach-Konvention (Phase 4-UI: alles English) immer eine eigene Monatsnamen-Tabelle indexiert by `dt.month`. Gleicher Reflex für %A (Wochentag), %p (AM/PM). Locale-Detection-Bugs sind silent — Tests rendern lokal grün und failen auf einem anderen System.
 - **Indikator-Definitions-Wahlen sind nicht universell. Wir folgen TA-Lib wo Konflikte bestehen.** Bei Indikator-Bug-Reports zuerst prüfen: Implementations-Wahl oder echter Bug? Konkrete Phase-3-Fälle dokumentiert in `docs/phase-3-validation.md` §1: (a) BollingerBands stdev `N-1` (TA-Lib) vs. `N` (Bollingers Original), (b) ATR seed inkl. bar-0 `TR=high-low` vs. Wilders Skip-Bar-0. Beide Diskrepanzen sind nicht-Bugs — Vergleichswerte aus Drittlib-Implementationen ≠ unsere Werte ist erwartetes Verhalten, solange unsere Equivalence-Snapshot-Tests grün bleiben.
+- **CI-vs-lokal-Diskrepanz: IMMER `--no-cache` als erstes Repro-Werkzeug.** P4-UI-Merge entdeckte, dass lokales `uv run ruff check .` grün reportete, CI aber rot — Ruff-Cache hatte eine veraltete Pass-Entscheidung gespeichert (`.ruff_cache/`). Mit `ruff check --no-cache .` reproduzierte sich der CI-Fehler sofort. Lesson: bei CI-vs-lokal-Drift Cache-Lie als Default-Hypothese vor "CI-Version drift" oder "Workflow-Konfig kaputt" testen. Geht in 1 Sekunde.
+- **CI rot = nicht mergen, Punkt.** Phase 3 und Phase 4 wurden beide mit roter CI gemergt, weil zwei verschiedene Infra-Failures (libEGL + Ruff-Cache-Drift) als Hintergrund-Rauschen behandelt wurden. P4-UI-Run hat das aufgeräumt (PR #13). Beim nächsten roten CI-Lauf: erst Root-Cause, dann mergen — auch bei "kosmetischen" Failures. Drei rote PRs in Folge verstecken irgendwann einen echten Bug.
 
 ---
 
@@ -212,3 +221,4 @@ Phase 4 inhaltlich fertig, **PR-Eröffnung als nächster Schritt**. Branch `feat
 | 2026-05-20 | 3-val | Light End-to-End-Validation Phase 3 gegen 3 Monate echter NQ_100-Dukascopy: SMA/EMA/WMA/RSI/MACD/BB-middle bit-identisch zur pandas-Referenz, BB-upper/lower + ATR-Seed dokumentierte definitionswahl-Drift (TA-Lib N-1 vs. Bollingers N; Wilder-bar-0-skip), indicator-based vs. manual SMA-Crossover byte-identisch über 196 Trades + 0.0 final-cash diff, Cache 33→10 update-calls (ratio 0.30), Error-Handling alle 3 Fälle korrekt, SMA(20) 8.6ms+RSI(14) 22.8ms auf 100k Bars (Budget 100/200ms). Report: `docs/phase-3-validation.md`. Docstring-Updates für BB/ATR mit Konventions-Hinweis. PR #10 squash-merged. |
 | 2026-05-20 | 4 | Phase 4 GUI-Grundgerüst komplett: bundled-Fonts (Inter+JetBrainsMono via download-script, gitignored), themed QApplication-Bootstrap, Custom CandlestickItem (QPicture-blit pattern) + Crosshair + downsample (every_nth/LTTB), ParameterEditor auto-generiert aus Strategy.parameters() (strict TDD 9 Tests), SymbolSelector+TimeframeSwitch+StrategyPicker mit Empty-State-UX, ChartPane+VolumePane (X-link, Y-Bounds-Quirk gefixt), MainWindow mit Toolbar+Splitter+Sidebar+Status+Menü+QSettings-Persistenz, qasync-async-Reload, `tradeview gui`-CLI (lazy-imported um pre-commit mypy ohne PySide6 zu halten). 514 Tests grün (+61). 3 PR-Screenshots in `docs/phase-4-screenshots/` gegen reale NQ_100-Daten. Branch `feature/p4-gui-grundgeruest` gepusht, PR steht an. |
 | 2026-05-21 | 4-UI | TradingView-Look-Modernisierung vor Phase 5: qtawesome-Icons, linke SideToolbar (Strategy Library / Indicators / Configurations / Regime Detectors / Settings — alle als Phase-X-Stubs), restructured TopBar mit editable Symbol-Search + segmented TF + Icon-Actions, DateTimeAxisItem mit 4 Zoom-Format-Stufen, Y-Axis nach rechts + Current-Price-Tag (yellow border), Custom VolumeItem (BarGraphItem-Brush-Bug aus Phase 4 strukturell gefixt) mit kompakter K/M-Y-Axis, BottomTabs-Strip (5 Phase-Stubs), 1px-dashed Crosshair + repositioned OHLC-Info-Box, spacing-Tokens 1.4×, hidden Menubar → Settings-Popup. **Locale-Bug entdeckt+gefixt**: `strftime("%b")` rendert "März" auf DE-Systemen; jetzt hardcoded engl. Monatstabelle. 550 Tests grün (+37). Before/After-Screenshots in `docs/phase-4-screenshots/{before,after}/`. Branch `feature/p4-ui-tradingview-look` gepusht. |
+| 2026-05-21 | 4-UI-merge | Vor dem Merge entdeckt: CI ist seit Phase 3 rot, P3+P4 wurden trotzdem gemergt. Zwei verschiedene Ursachen aufgeräumt in PR #13 (`chore/ci-gui-test-deps`): (a) Ubuntu-Runner ohne Qt-System-Libs — PySide6-Import in `tests/unit/gui/conftest.py` crashte mit `libEGL.so.1` schon zur Collection-Time; Fix via `apt-get install` der 12 nötigen Qt-Deps + `QT_QPA_PLATFORM=offscreen`. (b) Stale lokales Ruff-Cache versteckte I001 in `detectors/_template.py` + `strategies/_template.py`; `ruff check --no-cache .` reproduzierte sofort, `--fix` löste in einer Zeile pro File. Beides bundled in PR #13, squash-gemergt. Danach `feature/p4-ui-tradingview-look` auf neuen main rebased, beide CI-Jobs grün (1m18s + 2m7s), PR #12 squash-gemergt. Erste grüne CI seit `feat: Phase 2 — Backtest Engine (#5)`. |
