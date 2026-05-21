@@ -19,7 +19,6 @@ from enum import Enum
 from typing import ClassVar
 
 from tradeview.optimization.params import FloatParam, IntParam
-
 from tradeview.strategy import RegimeDetector, StrategyContext
 
 
