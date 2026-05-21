@@ -10,6 +10,9 @@ from __future__ import annotations
 __all__ = [
     "DataSourceError",
     "IngestionError",
+    "OptimizerError",
+    "OptimizerResumeError",
+    "StrategyContractError",
     "SymbolNotFoundError",
     "TradeViewError",
 ]
@@ -74,3 +77,29 @@ class SymbolNotFoundError(TradeViewError):
         super().__init__(
             f"Symbol '{symbol}' is not registered. Create it first with:\n\n    {cmd}\n"
         )
+
+
+class StrategyContractError(TradeViewError):
+    """A `Strategy` subclass does not satisfy the engine contract.
+
+    Raised by `Strategy.__init_subclass__` when the subclass is structurally
+    incompatible with how the engine and optimizer instantiate strategies.
+    Catching this at class-definition time produces a clear actionable error
+    instead of a confusing TypeError deep inside `OptimizerRunner` when a
+    trial tries to spawn the strategy with a params-dict.
+    """
+
+
+class OptimizerError(TradeViewError):
+    """Base for optimizer-runtime errors. Don't raise directly."""
+
+
+class OptimizerResumeError(OptimizerError):
+    """An attempt to resume an existing `optimizer_runs` row failed because
+    the on-disk environment no longer matches what produced its trials.
+
+    Most commonly: the target strategy's `Strategy.version` was bumped, which
+    invalidates every cached trial under the old key. Continuing the run would
+    silently mix incompatible result rows, so the resume is hard-failed and
+    the user gets a message naming the exact version drift.
+    """

@@ -54,14 +54,24 @@ def _bars(n: int) -> list[Bar]:
 
 
 class _Recording(Strategy):
+    """Test helper that runs a callback on every bar. Phase-5b's
+    `StrategyContractError` requires no-arg `__init__`, so the callback
+    is injected via the `with_check()` builder instead of the constructor.
+    """
+
     version = "0.1.0"
     timeframes = (Timeframe.M1,)
 
-    def __init__(self, check: Callable[[StrategyContext, Bar], None]) -> None:
+    def __init__(self) -> None:
+        self._check: Callable[[StrategyContext, Bar], None] | None = None
+
+    def with_check(self, check: Callable[[StrategyContext, Bar], None]) -> _Recording:
         self._check = check
+        return self
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
-        self._check(ctx, bar)
+        if self._check is not None:
+            self._check(ctx, bar)
 
 
 # ─── 1: StrategyContext exposes no repository handle ────────────────────────
@@ -78,7 +88,9 @@ def test_strategy_context_has_no_repository_attribute() -> None:
         for name in ("repo", "repository", "_repo", "bar_repository", "db", "_db"):
             snapshot[name] = getattr(ctx, name, "MISSING")
 
-    BacktestEngine().run_with_bars(_Recording(check), bars=_bars(120), symbol_info=_info())
+    BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(120), symbol_info=_info()
+    )
     # Every probed attribute was missing.
     for name, value in snapshot.items():
         assert value == "MISSING", f"ctx unexpectedly exposes {name!r} = {value!r}"
@@ -98,7 +110,9 @@ def test_history_bars_all_predate_ctx_now() -> None:
             if t >= ctx.now:
                 violations.append((t, ctx.now))
 
-    BacktestEngine().run_with_bars(_Recording(check), bars=_bars(240), symbol_info=_info())
+    BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(240), symbol_info=_info()
+    )
     assert violations == []
 
 
@@ -118,7 +132,9 @@ def test_current_bar_bucket_end_is_at_or_before_now() -> None:
         if bar_end > ctx.now:
             discrepancies.append((bar_end, ctx.now))
 
-    BacktestEngine().run_with_bars(_Recording(check), bars=_bars(240), symbol_info=_info())
+    BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(240), symbol_info=_info()
+    )
     assert discrepancies == []
 
 
@@ -136,7 +152,9 @@ def test_history_never_returns_more_bars_than_observed() -> None:
             df = ctx.history(Timeframe.M1, n=1000)
             seen_first.append(df.height)
 
-    BacktestEngine().run_with_bars(_Recording(check), bars=_bars(300), symbol_info=_info())
+    BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(300), symbol_info=_info()
+    )
     # Five M1 bars across 300s; the very first on_bar sees only one of them.
     assert seen_first == [1]
 
@@ -155,7 +173,9 @@ def test_equity_uses_only_current_bar_close_as_mark() -> None:
             return
         samples.append(ctx.equity())
 
-    BacktestEngine().run_with_bars(_Recording(check), bars=_bars(300), symbol_info=_info())
+    BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(300), symbol_info=_info()
+    )
     # All samples are finite; equity is computable from observed state alone.
     assert all(math.isfinite(s) for s in samples)
 
@@ -182,7 +202,9 @@ def test_strategy_cannot_inject_bars_via_history_buffer() -> None:
         # strategy's own future history() reads.
         seen_lengths.append(ctx.history(Timeframe.M1, n=1000).height)
 
-    res = BacktestEngine().run_with_bars(_Recording(check), bars=_bars(300), symbol_info=_info())
+    res = BacktestEngine().run_with_bars(
+        _Recording().with_check(check), bars=_bars(300), symbol_info=_info()
+    )
     # 4 M1 closures across 300s (closures at t=60/120/180/240; t=300 would
     # close the fifth but we have bars 0..299).
     assert seen_lengths == [1, 2, 3, 4]

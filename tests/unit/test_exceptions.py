@@ -7,6 +7,9 @@ import pytest
 from tradeview.exceptions import (
     DataSourceError,
     IngestionError,
+    OptimizerError,
+    OptimizerResumeError,
+    StrategyContractError,
     SymbolNotFoundError,
     TradeViewError,
 )
@@ -57,3 +60,18 @@ def test_can_be_raised_and_caught_as_base() -> None:
         raise IngestionError("oops")
     with pytest.raises(TradeViewError):
         raise DataSourceError("oops")
+
+
+def test_strategy_contract_error_is_tradeview_error() -> None:
+    assert issubclass(StrategyContractError, TradeViewError)
+    with pytest.raises(TradeViewError):
+        raise StrategyContractError("bad strategy")
+
+
+def test_optimizer_resume_error_is_optimizer_error() -> None:
+    assert issubclass(OptimizerResumeError, OptimizerError)
+    assert issubclass(OptimizerError, TradeViewError)
+    with pytest.raises(OptimizerError):
+        raise OptimizerResumeError(
+            "Strategy MyStrategy version changed from 0.1.0 to 0.2.0 since last run."
+        )

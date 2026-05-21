@@ -45,12 +45,14 @@ full {name: Param} map (including inherited from base classes).
 
 from __future__ import annotations
 
+import inspect
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from tradeview.data.types import Timeframe
+from tradeview.exceptions import StrategyContractError
 from tradeview.optimization.params import Param
 
 if TYPE_CHECKING:
@@ -112,6 +114,82 @@ class Strategy(ABC):
         # write it on the class so downstream introspection picks it up.
         if not cls.name:
             cls.name = cls.__name__
+
+        # Constructor contract (Phase 5b): the optimizer instantiates every
+        # trial via `cls.from_params({...})`. The default `from_params`
+        # implementation calls `cls()` with no args and then assigns each
+        # param via its descriptor. So if `__init__` takes required positional
+        # args AND `from_params` has not been overridden, the strategy is
+        # structurally incompatible with the optimizer.
+        if not cls._has_overridden_from_params() and cls._init_requires_args():
+            raise StrategyContractError(
+                f"{cls.__name__}: `__init__` requires positional arguments. "
+                f"Strategies must either be no-arg constructible (so the "
+                f"optimizer can call `{cls.__name__}()`) or override "
+                f"`from_params(cls, params: dict[str, Any]) -> Strategy` "
+                f"to handle the construction explicitly."
+            )
+
+    # ─── construction (Phase-5b optimizer contract) ─────────────────────
+
+    @classmethod
+    def from_params(cls, params: dict[str, Any]) -> Strategy:
+        """Instantiate the strategy with the given parameter values.
+
+        The default implementation calls `cls()` with no arguments and then
+        assigns each entry of `params` through the matching `Param`
+        descriptor (so values are validated against the declared range).
+        Subclasses with a required-args `__init__` must override this — the
+        engine catches that mismatch in `__init_subclass__` at class-
+        definition time and raises `StrategyContractError`, so the
+        optimizer never sees the broken construction at runtime.
+
+        Unknown parameter names are silently ignored: an optimizer-side
+        search-space may include keys for parameters that have since been
+        removed, and we'd rather degrade gracefully than crash the trial.
+        """
+        instance = cls()
+        descriptors = cls.parameters()
+        for key, value in params.items():
+            if key in descriptors:
+                setattr(instance, key, value)
+        return instance
+
+    # ─── internal: contract checks ──────────────────────────────────────
+
+    @classmethod
+    def _has_overridden_from_params(cls) -> bool:
+        """True if a non-base subclass redefines `from_params`."""
+        return cls.from_params.__func__ is not Strategy.from_params.__func__  # type: ignore[attr-defined]
+
+    @classmethod
+    def _init_requires_args(cls) -> bool:
+        """True if `cls.__init__` cannot be called with no positional args.
+
+        Treats `*args` / `**kwargs` as no-arg-compatible (because they
+        accept the empty call). Only required positional / positional-or-
+        keyword parameters without defaults make the constructor
+        incompatible with the optimizer's `cls()` call.
+        """
+        init = cls.__init__
+        # `object.__init__` is the implicit one — definitely no-arg-compatible.
+        if init is object.__init__:
+            return False
+        try:
+            sig = inspect.signature(init)
+        except (TypeError, ValueError):  # pragma: no cover — defensive
+            return False
+        for name, param in sig.parameters.items():
+            if name == "self":
+                continue
+            if param.kind in (
+                inspect.Parameter.VAR_POSITIONAL,
+                inspect.Parameter.VAR_KEYWORD,
+            ):
+                continue
+            if param.default is inspect.Parameter.empty:
+                return True
+        return False
 
     # ─── introspection ──────────────────────────────────────────────────
 

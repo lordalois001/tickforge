@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tradeview.data.types import Bar, Timeframe
+from tradeview.exceptions import StrategyContractError
 from tradeview.optimization.params import FloatParam, IntParam
 from tradeview.strategy import base as strategy_base_module
 from tradeview.strategy.base import Strategy
@@ -258,4 +259,122 @@ def test_strategy_is_importable_from_canonical_location() -> None:
 
 # `_bar` is unused here but kept for the future context-coupled tests.
 _ = _bar
+
+
+# ─── from_params + constructor contract (Phase 5b) ─────────────────────────
+
+
+def test_from_params_default_calls_zero_arg_constructor_and_assigns() -> None:
+    class _Params(Strategy):
+        version = "0.1.0"
+        fast = IntParam(default=10, low=1, high=100)
+        slow = IntParam(default=50, low=1, high=200)
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    s = _Params.from_params({"fast": 5, "slow": 30})
+    assert s.fast == 5
+    assert s.slow == 30
+
+
+def test_from_params_validates_via_param_descriptor() -> None:
+    class _Params(Strategy):
+        version = "0.1.0"
+        fast = IntParam(default=10, low=1, high=100)
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    # IntParam range violation must surface — `from_params` goes through
+    # the descriptor, not raw __dict__ assignment.
+    with pytest.raises(ValueError, match="out of range"):
+        _Params.from_params({"fast": 999})
+
+
+def test_from_params_silently_ignores_unknown_keys() -> None:
+    class _Params(Strategy):
+        version = "0.1.0"
+        fast = IntParam(default=10, low=1, high=100)
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    s = _Params.from_params({"fast": 7, "removed_param": "ignored"})
+    assert s.fast == 7
+
+
+def test_required_init_args_without_from_params_override_raises_contract_error() -> None:
+    """A strategy with required __init__ args must override from_params.
+
+    Catching this at class-definition time produces an actionable error
+    instead of a confusing TypeError from inside the optimizer when it
+    tries to do `cls()` with no args.
+    """
+    with pytest.raises(StrategyContractError, match="positional arguments"):
+
+        class _BadCtor(Strategy):
+            version = "0.1.0"
+
+            def __init__(self, required_thing: str) -> None:
+                self.thing = required_thing
+
+            def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+                pass
+
+
+def test_required_init_args_with_from_params_override_is_fine() -> None:
+    """If the subclass takes responsibility via from_params, accept it."""
+
+    class _OkCtor(Strategy):
+        version = "0.1.0"
+
+        def __init__(self, required_thing: str) -> None:
+            self.thing = required_thing
+
+        @classmethod
+        def from_params(cls, params: dict[str, object]) -> Strategy:
+            instance = cls(required_thing=str(params.get("thing", "default")))
+            for key, value in params.items():
+                if key in cls.parameters():
+                    setattr(instance, key, value)
+            return instance
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    s = _OkCtor.from_params({"thing": "custom"})
+    assert isinstance(s, _OkCtor)
+    assert s.thing == "custom"
+
+
+def test_default_args_in_init_dont_trigger_contract_error() -> None:
+    class _Defaults(Strategy):
+        version = "0.1.0"
+
+        def __init__(self, optional_thing: str = "x") -> None:
+            self.thing = optional_thing
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    s = _Defaults()
+    assert s.thing == "x"
+
+
+def test_var_args_in_init_dont_trigger_contract_error() -> None:
+    class _Star(Strategy):
+        version = "0.1.0"
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            self.args = args
+            self.kwargs = kwargs
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    s = _Star()
+    assert s.args == ()
+
+
 _ = timedelta
