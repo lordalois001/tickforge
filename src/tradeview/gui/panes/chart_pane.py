@@ -168,6 +168,13 @@ class ChartPane(QWidget):
     def view_box(self) -> pg.ViewBox:
         return self._plot_item.getViewBox()
 
+    @property
+    def plot_item(self) -> pg.PlotItem:
+        """Underlying ``PlotItem`` — for callers that need to ``addItem``
+        a graphics object alongside the candles (e.g. the Phase-5
+        trade-marker overlay)."""
+        return self._plot_item
+
     def set_data(self, df: pl.DataFrame) -> None:
         """Render `df` (BAR_SCHEMA Polars frame). Empty df → empty state."""
         if df.height == 0:

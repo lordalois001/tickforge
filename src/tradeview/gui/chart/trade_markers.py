@@ -18,6 +18,7 @@ candles render once per bar, the markers need per-marker hover state.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Signal
@@ -90,10 +91,14 @@ class TradeMarkerOverlay(QObject):
 
     tradeHovered = Signal(str)  # noqa: N815 — Qt signal convention
 
-    def __init__(self, plot_widget: pg.PlotWidget) -> None:
+    def __init__(self, host: object) -> None:
         super().__init__()
-        self._plot = plot_widget
-        self._scatter = pg.ScatterPlotItem(  # type: ignore[no-untyped-call]
+        # Accept either a raw PlotWidget (tests) or our ChartPane
+        # (which exposes a `plot_item` property). Falling back to
+        # `host` itself covers the legacy PlotWidget path because
+        # PlotWidget supports `addItem` directly.
+        plot_target: Any = getattr(host, "plot_item", host)
+        self._scatter: Any = pg.ScatterPlotItem(
             pxMode=True,
             hoverable=True,
             tip=None,  # we manage the tooltip text ourselves
@@ -101,7 +106,7 @@ class TradeMarkerOverlay(QObject):
             pen=pg.mkPen(colors.text_primary, width=1.0),
         )
         self._scatter.sigHovered.connect(self._on_hovered)
-        plot_widget.addItem(self._scatter)
+        plot_target.addItem(self._scatter)
         self._trades: list[Trade] = []
 
     # ─── public API ──────────────────────────────────────────────────────
@@ -159,8 +164,8 @@ class TradeMarkerOverlay(QObject):
 
     # ─── internal ────────────────────────────────────────────────────────
 
-    def _on_hovered(self, _scatter: object, points: object, _ev: object) -> None:
-        pts = list(points) if points is not None else []  # type: ignore[arg-type]
+    def _on_hovered(self, _scatter: object, points: Any, _ev: object) -> None:
+        pts = list(points) if points is not None else []
         if not pts:
             self.tradeHovered.emit("")
             return

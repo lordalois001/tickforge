@@ -48,16 +48,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tradeview.backtest.engine import BacktestResult
+from tradeview.data.aggregation.bar_builder import BarBuilder
+from tradeview.data.aggregation.tick_aggregator import TickAggregator
 from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Timeframe
+from tradeview.data.types import Bar, Timeframe
 from tradeview.discovery.registry import Registry
+from tradeview.gui.chart.trade_markers import TradeMarkerOverlay
 from tradeview.gui.panes.chart_pane import ChartPane
+from tradeview.gui.panes.equity_curve_pane import EquityCurvePane
+from tradeview.gui.panes.oscillator_pane import OscillatorPane
 from tradeview.gui.panes.volume_pane import VolumePane
+from tradeview.gui.replay.controller import ReplayController
+from tradeview.gui.replay.indicator_series import compute_indicator_series
+from tradeview.gui.replay.runner import BacktestRunner, RunConfig
 from tradeview.gui.theme import colors, fonts
 from tradeview.gui.widgets.bottom_tabs import BottomTabs
+from tradeview.gui.widgets.metrics_view import MetricsView
+from tradeview.gui.widgets.order_book import OrderBookStub
 from tradeview.gui.widgets.parameter_editor import ParameterEditor
+from tradeview.gui.widgets.replay_controls import ReplayControls
 from tradeview.gui.widgets.side_toolbar import SideToolbar
+from tradeview.gui.widgets.strategy_tester_tab import (
+    RunRequest,
+    RunState,
+    StrategyTesterTab,
+)
 from tradeview.gui.widgets.top_bar import TopBar
+from tradeview.gui.widgets.trade_list import TradeListView
 from tradeview.logging import get_logger
 
 if TYPE_CHECKING:
@@ -118,16 +136,33 @@ class MainWindow(QMainWindow):
 
         self.chart_pane = ChartPane()
         self.volume_pane = VolumePane(link_view=self.chart_pane.view_box)
+        self.equity_pane = EquityCurvePane(link_view=self.chart_pane.view_box)
+        self.oscillator_pane = OscillatorPane(link_view=self.chart_pane.view_box)
+        # Replay-mode sub-panes start hidden — they only appear after
+        # the user finishes a backtest run from the Strategy-Tester tab.
+        self.equity_pane.setVisible(False)
+        self.oscillator_pane.setVisible(False)
+        # Replay controls strip sits directly under the chart stack.
+        # Hidden until a backtest run completes; mirrors the same
+        # progressive-disclosure pattern as the panes above.
+        self.replay_controller = ReplayController(self)
+        self.replay_controls = ReplayControls(self.replay_controller, self)
+        self.replay_controls.setVisible(False)
+        self.trade_marker_overlay = TradeMarkerOverlay(self.chart_pane)
         self._splitter = QSplitter(Qt.Orientation.Vertical)
         self._splitter.addWidget(self.chart_pane)
         self._splitter.addWidget(self.volume_pane)
+        self._splitter.addWidget(self.equity_pane)
+        self._splitter.addWidget(self.oscillator_pane)
         # Volume sits at ~25% of the chart-stack height (was ~50% in
         # Phase 4 where stretch-factors fought against the default
         # equalisation). Concrete sizes are deterministic across show
         # sequences; the user can drag the handle freely afterwards.
-        self._splitter.setSizes([800, 200])
-        self._splitter.setStretchFactor(0, 4)
+        self._splitter.setSizes([700, 150, 200, 100])
+        self._splitter.setStretchFactor(0, 5)
         self._splitter.setStretchFactor(1, 1)
+        self._splitter.setStretchFactor(2, 2)
+        self._splitter.setStretchFactor(3, 1)
 
         # Sidebar for parameter editor — appears once a strategy is
         # selected. Lives in a QGroupBox so it has a labelled border.
@@ -143,10 +178,20 @@ class MainWindow(QMainWindow):
         sidebar_splitter.setStretchFactor(1, 1)
 
         # Bottom tabs sit under the chart-stack via an outer vertical
-        # splitter. ~80/20 default; user can drag the handle.
+        # splitter. ~80/20 default; user can drag the handle. The
+        # replay-controls strip lives between the two — hidden until
+        # a backtest finishes, then mounted in-place without disturbing
+        # the splitter sizes.
         self.bottom_tabs = BottomTabs()
+        chart_and_controls = QWidget(self)
+        cc_layout = QVBoxLayout(chart_and_controls)
+        cc_layout.setContentsMargins(0, 0, 0, 0)
+        cc_layout.setSpacing(0)
+        cc_layout.addWidget(sidebar_splitter, 1)
+        cc_layout.addWidget(self.replay_controls)
+
         outer_splitter = QSplitter(Qt.Orientation.Vertical)
-        outer_splitter.addWidget(sidebar_splitter)
+        outer_splitter.addWidget(chart_and_controls)
         outer_splitter.addWidget(self.bottom_tabs)
         outer_splitter.setSizes([800, 200])
         outer_splitter.setStretchFactor(0, 4)
@@ -155,6 +200,19 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._sidebar_splitter = sidebar_splitter
         self._outer_splitter = outer_splitter
+
+        # ─── Strategy Tester tab + Output tab content ────────────────
+        self.strategy_tester_tab = StrategyTesterTab()
+        self.metrics_view = MetricsView()
+        self.trade_list_view = TradeListView()
+        self.order_book_stub = OrderBookStub()
+        self._mount_phase5_tabs()
+
+        # ─── runner state ────────────────────────────────────────────
+        self._runner: BacktestRunner | None = None
+        # Primary-tf bars handed to ReplayController + sub-panes; kept
+        # around so the replay can resolve `current_idx -> bar`.
+        self._replay_bars: list[Bar] = []
 
         # ─── status bar ──────────────────────────────────────────────
         status = QStatusBar(self)
@@ -189,11 +247,15 @@ class MainWindow(QMainWindow):
         self.top_bar.timeframeChanged.connect(self._on_timeframe_changed)
         self.top_bar.strategyChanged.connect(self._on_strategy_changed)
         self.top_bar.refreshClicked.connect(self._schedule_reload)
-        # Two icon stubs route to QMessageBox by default. MainWindow
-        # owns the routing so the upcoming Phase-5 panels can hijack
-        # these without touching TopBar.
+        # Indicators stub stays a QMessageBox for now (Phase 8); the
+        # tester icon jumps straight to the Strategy-Tester tab now
+        # that it has real content.
         self.top_bar.indicatorsClicked.connect(self._stub_indicators)
-        self.top_bar.testerClicked.connect(self._stub_tester)
+        self.top_bar.testerClicked.connect(self._focus_strategy_tester)
+
+        # Replay wiring: ReplayController → all dependent widgets.
+        self.replay_controller.tickChanged.connect(self._on_replay_tick)
+        self.strategy_tester_tab.runRequested.connect(self._on_run_requested)
 
         # ─── restore persisted geometry / state ──────────────────────
         self._restore_geometry()
@@ -239,6 +301,7 @@ class MainWindow(QMainWindow):
             return
         self._db_label.setText(f"DB: ok ({len(symbols)} symbols)")
         self.symbol_selector.set_symbols(symbols)
+        self.strategy_tester_tab.set_symbols(symbols)
         # set_symbols already emits symbolChanged for the first entry,
         # which schedules the bar reload via _on_symbol_changed.
 
@@ -318,6 +381,7 @@ class MainWindow(QMainWindow):
         result = reg.scan(strategies_dir=self._strategies_dir)
         self._discovered_strategies = dict(result.strategies)
         self.strategy_picker.set_discovery_result(result, source_dir=str(self._strategies_dir))
+        self.strategy_tester_tab.set_strategies(self._discovered_strategies)
 
     def _show_no_data(self, symbol: str, tf: Timeframe) -> None:
         msg = (
@@ -386,19 +450,204 @@ class MainWindow(QMainWindow):
         QMessageBox.information(
             self,
             "Indicators",
-            "The indicator editor is coming in Phase 5.\n\n"
+            "The indicator editor is coming in Phase 8.\n\n"
             "For now, ctx.indicator() works inside strategies — "
             "see strategies/_test_sma_crossover.py.",
         )
 
-    def _stub_tester(self) -> None:
-        QMessageBox.information(
-            self,
-            "Strategy Tester",
-            "The strategy tester is coming in Phase 5.\n\n"
-            "For now, run a backtest from Python via "
-            "tradeview.backtest.engine.BacktestEngine.",
+    def _focus_strategy_tester(self) -> None:
+        """Snap the bottom tab strip to Strategy-Tester."""
+        for i in range(self.bottom_tabs.count()):
+            if self.bottom_tabs.tabText(i) == "Strategy Tester":
+                self.bottom_tabs.setCurrentIndex(i)
+                return
+
+    # ─── Phase 5: backtest + replay ──────────────────────────────────
+
+    def _mount_phase5_tabs(self) -> None:
+        """Drop Strategy-Tester / Output content into their tab slots."""
+        # The BottomTabs widget exposes empty `tab_widgets[name]` slots.
+        # Replace the placeholder body with our real widgets.
+        slots = self.bottom_tabs.tab_widgets
+        for name, content in (
+            ("Strategy Tester", self.strategy_tester_tab),
+            ("Output", self._build_output_tab()),
+        ):
+            placeholder = slots.get(name)
+            if placeholder is None:
+                continue
+            layout = placeholder.layout()
+            if layout is None:
+                from PySide6.QtWidgets import QVBoxLayout as _VBox  # noqa: PLC0415
+
+                layout = _VBox(placeholder)
+                layout.setContentsMargins(0, 0, 0, 0)
+                placeholder.setLayout(layout)
+            # Remove existing items (the "Coming in Phase X" label).
+            while layout.count():
+                item = layout.takeAt(0)
+                w = item.widget() if item is not None else None
+                if w is not None:
+                    w.deleteLater()
+            layout.addWidget(content)
+
+    def _build_output_tab(self) -> QWidget:
+        container = QWidget(self)
+        layout = QSplitter(Qt.Orientation.Horizontal, container)
+        layout.addWidget(self.metrics_view)
+        layout.addWidget(self.trade_list_view)
+        layout.setStretchFactor(0, 1)
+        layout.setStretchFactor(1, 2)
+        outer = QVBoxLayout(container)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(layout)
+        return container
+
+    @qasync.asyncSlot(object)  # type: ignore[untyped-decorator]
+    async def _on_run_requested(self, request: RunRequest) -> None:
+        """Strategy-Tester handed us a config. Fetch bars + launch
+        the BacktestRunner thread."""
+        try:
+            async with BarRepository.from_settings() as repo:
+                info = await repo.symbol_info(request.symbol)
+                s1_df = await repo.get_bars(
+                    request.symbol, Timeframe.S1, request.start, request.end
+                )
+                primary_df = await repo.get_bars(
+                    request.symbol, request.timeframe, request.start, request.end
+                )
+        except Exception as exc:  # pragma: no cover — DB-error path
+            _log.exception("gui.strategy_tester.bars_fetch_failed")
+            self.strategy_tester_tab.set_run_state(RunState.FAILED, f"Bar fetch failed: {exc}")
+            return
+
+        if s1_df.height == 0:
+            self.strategy_tester_tab.set_run_state(
+                RunState.FAILED,
+                f"No 1s bars for {request.symbol} in the chosen range.",
+            )
+            return
+
+        # Build the strategy with the parameter overrides.
+        try:
+            strategy = request.strategy_cls()
+            for name, value in request.params.items():
+                setattr(strategy, name, value)
+        except Exception as exc:  # pragma: no cover — bad params path
+            self.strategy_tester_tab.set_run_state(
+                RunState.FAILED, f"Strategy construction failed: {exc}"
+            )
+            return
+
+        s1_bars = list(TickAggregator.iter_bars(s1_df))
+        primary_bars: list[Bar]
+        if primary_df.height > 0:
+            primary_bars = list(TickAggregator.iter_bars(primary_df))
+        else:
+            # Fallback: build primary bars from the 1s stream.
+            builder = BarBuilder(symbol=request.symbol, timeframe=request.timeframe)
+            primary_bars = []
+            for sb in s1_bars:
+                closed = builder.push_bar(sb)
+                if closed is not None:
+                    primary_bars.append(closed)
+
+        self._replay_bars = primary_bars
+        config = RunConfig(
+            strategy=strategy,
+            bars=s1_bars,
+            symbol_info=info,
+            primary_timeframe=request.timeframe,
+            start=request.start,
+            end=request.end,
         )
+        runner = BacktestRunner(config, parent=self)
+        runner.progressChanged.connect(self.strategy_tester_tab.set_progress)
+        runner.runFinished.connect(self._on_run_finished)
+        runner.runFailed.connect(self._on_run_failed)
+        self._runner = runner
+        self.strategy_tester_tab.set_run_state(RunState.RUNNING, "Running…")
+        runner.start()
+
+    def _on_run_finished(self, result: BacktestResult) -> None:
+        # Reveal the replay surface.
+        self.equity_pane.setVisible(True)
+        self.replay_controls.setVisible(True)
+
+        # Equity curve into its pane.
+        if result.equity_curve.height > 0:
+            times = result.equity_curve["time"].to_list()
+            values = result.equity_curve["equity"].to_list()
+            self.equity_pane.set_full_curve(times, values)
+
+        # Pre-compute indicator series and route by pane.
+        bundle = (
+            compute_indicator_series(
+                indicator_cache=result.indicator_cache,
+                primary_bars=self._replay_bars,
+                primary_timeframe=self._current_timeframe,
+            )
+            if result.indicator_cache is not None
+            else None
+        )
+
+        if bundle is not None and bundle.sub:
+            x_times = [b.time for b in self._replay_bars]
+            self.oscillator_pane.set_series(
+                x_times=x_times,
+                series_by_id={s.handle_id: s.values for s in bundle.sub},
+            )
+            self.oscillator_pane.setVisible(True)
+        else:
+            self.oscillator_pane.setVisible(False)
+
+        # Output-tab data.
+        self.metrics_view.load_result(
+            equity_curve=result.equity_curve,
+            trades=result.trades,
+            initial_cash=100_000.0,
+        )
+        self.trade_list_view.load_trades(result.trades)
+
+        # Bind to the replay controller — fires `loaded` and an initial
+        # `tickChanged(0)` which we route to all the bound surfaces.
+        self.replay_controller.load(result=result, bars=self._replay_bars)
+
+        n_trades = len(result.trades)
+        final_pnl = result.final_cash - 100_000.0
+        sign = "+" if final_pnl >= 0 else "-"
+        self.strategy_tester_tab.set_run_state(
+            RunState.DONE,
+            f"{n_trades} trades, {sign}${abs(final_pnl):,.2f}",
+        )
+
+    def _on_run_failed(self, message: str) -> None:
+        self.strategy_tester_tab.set_run_state(RunState.FAILED, message)
+
+    def _on_replay_tick(self, idx: int) -> None:
+        if not self._replay_bars:
+            return
+        current_time = self._replay_bars[idx].time
+        # Sub-panes.
+        self.equity_pane.set_visible_idx(self._equity_idx_for_bar(idx))
+        if self.oscillator_pane.series_ids:
+            self.oscillator_pane.set_visible_idx(idx)
+        # Trade markers — only those whose exit is <= current bar close.
+        self.trade_marker_overlay.set_trades(self.replay_controller.trades_up_to_idx(idx))
+        # Output widgets.
+        self.metrics_view.set_replay_position(current_time)
+        self.trade_list_view.set_replay_position(current_time)
+
+    def _equity_idx_for_bar(self, bar_idx: int) -> int:
+        """Convert a primary-bar index into the matching last-visible
+        equity-curve sample index. Equity is per-second; primary bar
+        idx covers ``timeframe.seconds`` of equity samples, so the
+        equity cursor sits at ``(bar_idx + 1) * tf.seconds - 1``.
+        """
+        if not self._replay_bars:
+            return 0
+        tf_seconds = self._replay_bars[bar_idx].timeframe.seconds
+        return (bar_idx + 1) * tf_seconds - 1
 
     # ─── QSettings ──────────────────────────────────────────────────
 
