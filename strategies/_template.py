@@ -5,21 +5,37 @@ Files starting with underscore are ignored by the strategy discovery.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, ClassVar
+
+from tradeview.data.types import Timeframe
 from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-from tradeview.strategy import Strategy, StrategyContext
+from tradeview.strategy.base import Strategy
+from tradeview.strategy.context import StrategyContext
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from tradeview.backtest.types import Fill, Trade
+    from tradeview.data.types import Bar, Tick
 
 
 class MyStrategy(Strategy):
     """One-line description shown in the GUI strategy picker."""
 
     # ─── Metadata (shown in GUI) ────────────────────────────────────
-    name = "My Strategy"
-    description = "Detailed description for the GUI tooltip / details panel."
-    author = "Your name"
-    version = "0.1.0"
+    name: ClassVar[str] = "My Strategy"
+    description: ClassVar[str] = "Detailed description for the GUI tooltip / details panel."
+    author: ClassVar[str] = "Your name"
+    version: ClassVar[str] = "0.1.0"
 
     # ─── Required: which timeframes do you subscribe to? ────────────
-    timeframes = ("5m",)
+    # Use the `Timeframe` enum, not raw strings. Supported values:
+    # Timeframe.S1, Timeframe.M1, Timeframe.M5, Timeframe.M15.
+    timeframes: ClassVar[Sequence[Timeframe]] = (Timeframe.M5,)
+
+    # ─── Optional: how many bars to consume silently before on_start ─
+    # Useful if your indicators need history before producing values.
+    warmup_bars: ClassVar[int] = 0
 
     # ─── Parameters (optimizable) ───────────────────────────────────
     # Declare as class attributes. GUI auto-generates editors.
@@ -34,30 +50,36 @@ class MyStrategy(Strategy):
 
     def on_start(self, ctx: StrategyContext) -> None:
         """Called once before the first bar/tick. Initialize state here."""
-        self.last_signal_time = None
 
-    def on_bar(self, ctx: StrategyContext, bar, timeframe: str) -> None:
-        """Called on every closed bar of a subscribed timeframe."""
-        if timeframe != "5m":
-            return
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        """Called on every closed bar of a declared timeframe.
 
-        # Your logic here
+        `bar.timeframe` tells you which TF this bar belongs to if your
+        strategy subscribes to more than one.
+        """
         sma = ctx.indicator("sma", period=self.period).value
         if sma is None:
             return
 
-        # Example: enter long if price above SMA, no position yet
-        if ctx.last_bar("5m").close > sma and ctx.position().is_flat:
-            ctx.buy(qty=1, tag="entry")
+        # Example: enter long if price above SMA, no position yet.
+        last = ctx.last_bar(Timeframe.M5)
+        if last is not None and last.close > sma and ctx.position().is_flat():
+            ctx.buy(qty=1)
 
-    def on_tick(self, ctx: StrategyContext, tick) -> None:
-        """Optional. Called on every 1s tick. Only override if needed."""
-        pass
+    def on_tick(self, ctx: StrategyContext, tick: Tick) -> None:
+        """Optional. Never fired in Phase-3 backtest (bar-driven).
+        Will fire in live mode (Phase 6). Only override if needed.
+        """
 
-    def on_fill(self, ctx: StrategyContext, fill) -> None:
-        """Optional. Called when one of your orders gets filled."""
-        ctx.log("fill", price=fill.price, qty=fill.qty)
+    def on_fill(self, ctx: StrategyContext, fill: Fill, trade: Trade | None) -> None:
+        """Optional. Called on every fill of one of this strategy's orders.
+
+        `trade` is the closed `Trade` when the fill reduced or fully
+        closed the current position; `None` when the fill opened or grew
+        a position. A reversal fires twice: first the closing leg with
+        `trade` set, then the opening leg with `trade=None`.
+        """
+        ctx.log().info("fill", price=fill.price, qty=fill.qty, has_trade=trade is not None)
 
     def on_stop(self, ctx: StrategyContext) -> None:
         """Called once at the end. Cleanup, final logs."""
-        pass

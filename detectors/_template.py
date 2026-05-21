@@ -15,11 +15,14 @@ Files starting with underscore are ignored by the detector discovery.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import Enum
 from typing import ClassVar
 
+from tradeview.data.types import Timeframe
 from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.strategy import RegimeDetector, StrategyContext
+from tradeview.strategy.context import StrategyContext
+from tradeview.strategy.regime import RegimeDetector
 
 
 class MyRegime(Enum):
@@ -39,10 +42,10 @@ class MyDetector(RegimeDetector):
     """One-line description shown in the GUI."""
 
     # ─── Metadata ───────────────────────────────────────────────────
-    name = "My Detector"
-    description = "Detailed description for the GUI."
-    author = "Your name"
-    version = "0.1.0"
+    name: ClassVar[str] = "My Detector"
+    description: ClassVar[str] = "Detailed description for the GUI."
+    author: ClassVar[str] = "Your name"
+    version: ClassVar[str] = "0.1.0"
 
     # ─── Output type ────────────────────────────────────────────────
     # This is what the GUI uses to auto-generate the assignment table
@@ -63,19 +66,18 @@ class MyDetector(RegimeDetector):
     period = IntParam(default=20, low=5, high=100)
 
     # ─── Required: which timeframes ─────────────────────────────────
-    timeframes = ("15m",)
+    # Use the `Timeframe` enum, not raw strings.
+    timeframes: ClassVar[Sequence[Timeframe]] = (Timeframe.M15,)
 
     # ─── Classification ─────────────────────────────────────────────
 
     def on_start(self, ctx: StrategyContext) -> None:
         """Optional setup."""
-        pass
 
     def classify(self, ctx: StrategyContext) -> MyRegime:
         """Return the current regime. Called on every bar of the
         subscribed timeframe."""
-        # Example: classify by SMA slope
-        sma = ctx.indicator("sma", period=self.period, timeframe="15m")
+        sma = ctx.indicator("sma", period=self.period, timeframe=Timeframe.M15)
         if sma.value is None or sma.value_at(-5) is None:
             return MyRegime.NEUTRAL
 
