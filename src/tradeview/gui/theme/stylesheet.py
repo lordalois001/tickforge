@@ -282,4 +282,83 @@ def build_stylesheet() -> str:
         text-transform: uppercase;
         letter-spacing: 0.5px;
     }}
+
+    /* ─── Top bar (segmented controls, search field, icon actions) ─ */
+    QWidget[topBar="true"] {{
+        background-color: {c.bg_secondary};
+        border-bottom: 1px solid {c.border_subtle};
+    }}
+    QComboBox[searchField="true"] {{
+        background-color: {c.bg_elevated};
+        border: 1px solid {c.border_subtle};
+        border-radius: {r.md}px;
+        padding: {s.xs}px {s.md}px {s.xs}px {s.lg + 4}px;
+    }}
+    QComboBox[searchField="true"]:focus {{
+        border-color: {c.accent_primary};
+    }}
+    QWidget[segmented="true"] QPushButton[timeframeButton="true"] {{
+        background-color: {c.bg_elevated};
+        color: {c.text_secondary};
+        border: 1px solid {c.border_subtle};
+        padding: {s.xs}px {s.md}px;
+        margin: 0px;
+        border-radius: 0px;
+        min-width: 36px;
+    }}
+    QWidget[segmented="true"] QPushButton[timeframeButton="true"]:hover {{
+        background-color: {c.bg_hover};
+        color: {c.text_primary};
+    }}
+    QWidget[segmented="true"] QPushButton[timeframeButton="true"]:checked {{
+        background-color: {c.accent_muted};
+        color: {c.accent_bright};
+        border-color: {c.accent_primary};
+    }}
+    QWidget[segmented="true"] QPushButton[timeframeButton="true"]:first-child {{
+        border-top-left-radius: {r.md}px;
+        border-bottom-left-radius: {r.md}px;
+    }}
+    QWidget[segmented="true"] QPushButton[timeframeButton="true"]:last-child {{
+        border-top-right-radius: {r.md}px;
+        border-bottom-right-radius: {r.md}px;
+    }}
+    QToolButton[topBarButton="true"] {{
+        background-color: transparent;
+        border: none;
+        border-radius: {r.md}px;
+        color: {c.text_secondary};
+    }}
+    QToolButton[topBarButton="true"]:hover {{
+        background-color: {c.bg_hover};
+        color: {c.text_primary};
+    }}
+    QToolButton[topBarButton="true"]:pressed {{
+        background-color: {c.bg_selected};
+    }}
+
+    /* ─── Side toolbar (left rail) ──────────────────────────────── */
+    QToolBar[sidebar="true"] {{
+        background-color: {c.bg_secondary};
+        border: none;
+        border-right: 1px solid {c.border_subtle};
+        spacing: 0px;
+        padding: 0px;
+    }}
+    QToolButton[sidebarButton="true"] {{
+        background-color: transparent;
+        border: none;
+        border-left: 3px solid transparent;
+        color: {c.text_secondary};
+        margin: 0px;
+    }}
+    QToolButton[sidebarButton="true"]:hover {{
+        background-color: {c.bg_hover};
+        color: {c.text_primary};
+    }}
+    QToolButton[sidebarButton="true"][active="true"] {{
+        background-color: {c.bg_selected};
+        border-left: 3px solid {c.accent_primary};
+        color: {c.accent_primary};
+    }}
     """

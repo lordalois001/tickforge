@@ -14,21 +14,17 @@ dependencies = [
     "numpy>=2.0",
     "numba>=0.60",
     "duckdb>=1.0",
-
     # Database
     "asyncpg>=0.29",
     "psycopg[binary,pool]>=3.2",
     "sqlalchemy>=2.0",
     "alembic>=1.13",
-
     # GUI
     "pyside6>=6.7",
     "pyqtgraph>=0.13",
-
     # Data Sources
     "project-x-py>=3.0",
     # MetaTrader5 is Windows-only and added conditionally below
-
     # Async / Config / Utils
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
@@ -37,19 +33,19 @@ dependencies = [
     "structlog>=24.4",
     "click>=8.1",
     "watchdog>=5.0",
-
     # Optimization & Analysis
     "optuna>=4.0",
     "optuna-dashboard>=0.16",
     "scipy>=1.14",
     "scikit-learn>=1.5",
-
     # Machine Learning
     "xgboost>=2.1",
     "lightgbm>=4.5",
     "hmmlearn>=0.3",
     "river>=0.21",
     "joblib>=1.4",
+    "qasync>=0.28.0",
+    "qtawesome>=1.4.2",
 ]
 
 [project.optional-dependencies]
@@ -131,7 +127,7 @@ disallow_untyped_decorators = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*"]
+module = ["pyqtgraph.*", "MetaTrader5.*", "asyncpg.*", "qasync.*", "PySide6.*", "qtawesome.*"]
 ignore_missing_imports = true
 
 # ─── Pytest ────────────────────────────────────────────────────────────────

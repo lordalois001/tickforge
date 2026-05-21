@@ -14,13 +14,76 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + **3 ✅ (BREAKING)** — Strategy API + 11 Indikatoren + Plugin-Discovery + Engine-Integration komplett. End-to-End-Equivalence vs. V-B-Manual-SMA grün.
-**Branch:** `feature/p3-strategy-api-indicators` (PR steht aus — siehe P3-14)
-**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat ein paar Phase-2-Reste (`on_bar(..., timeframe: str)`, `on_fill(ctx, fill)`, `position().is_flat` ohne Klammern) — Fix als Follow-up-Issue empfehlen.
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + **4-UI ✅** — TradingView-Look-Modernisierung fertig. Linke Icon-Toolbar, restructured Top-Bar mit Search-Field und Segmented-TF, DateTime-X-Axis + Y-rechts + Current-Price-Tag, Custom VolumeItem (BarGraphItem-Bug gefixt) mit kompakter K/M-Y-Axis, Bottom-Tabs-Strip (5 Phase-Stubs), modernisierter Crosshair, hidden Menubar + Settings-Popup.
+**Branch:** `feature/p4-ui-tradingview-look` (PR-Bereit, Before/After-Screenshots in `docs/phase-4-screenshots/before/` + `after/`)
+**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat Phase-2-Reste — als Follow-up-Issue tracken. Date-Picker für Chart-Range (statt hartkodierten 90 Tage) bleibt für Phase 5+.
 
 ---
 
 ## ✅ Heute / diese Session erledigt
+
+### Phase 4-UI — TradingView-Look-Modernisierung ✅
+
+Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visuell ins TradingView-Vokabular gebracht (Layout, Spacing, Achsen, Tabs). 8 Commits + 1 Validation:
+
+- **qtawesome** als Runtime-Dep für Material-Design-Icons (`mdi.*`-Glyphs). MyPy-Override hinzugefügt.
+- **StrategyPicker-Polish**: zeigt `cls.name` statt `__name__` (Fallback bleibt der Klassenname). Empty-State-Message ist jetzt actionable: `No strategies in ~/.../strategies — Add one and click Refresh` (HOME-collapsed) mit Tooltip, der die exakte Datei-Konvention nennt.
+- **Linke vertikale Icon-Toolbar** (`gui/widgets/side_toolbar.py`): 48px breit, Strategy Library / Indicators / Configurations / Regime Detectors als checkable Buttons mit aktivem QSS-Border, Settings-Cog unten. Active-State über dynamische `active="true"` Property; QButtonGroup-exclusive. Default-Click feuert `QMessageBox` "Coming in Phase X" via `stub_handler()`-Helper, der von MainWindow weggekapselt ist — Phase-5+-Panels hängen sich später dran, ohne diese Datei zu berühren.
+- **Top-Bar restructuriert** (`gui/widgets/top_bar.py`): SymbolSelector ist jetzt editable QComboBox mit Lupensymbol + "Search symbol…"-Placeholder + Substring-Completer (NoInsert-Policy, kein Typo-Pollution). TimeframeSwitch über `segmented="true"` Property zu connected-look-Buttons gestylt. Drei Icon-Aktionen rechts (Indicators-Stub, Tester-Stub, Refresh). Subtile vertikale Divider zwischen Sektionen. Native Menübar versteckt — die vier Ex-Menübar-Aktionen (Quit / Fullscreen / Show Volume / Show Bottom Panel + About) leben jetzt in einem Popup-QMenu am Settings-Cog.
+- **DateTimeAxisItem** (`gui/chart/datetime_axis.py`): pg.AxisItem-Subclass, vier Zoom-Stufen-Format (`Mar 2024` / `Mar 15` / `Mar 15 14:30` / `14:30`). UTC throughout. Hardcoded englische Monatsnamen — `strftime("%b")` ist locale-sensitive (würde "März" auf deutschen Systemen rendern). Bug fand sich beim Test-Run, ist jetzt strukturell unmöglich.
+- **Y-Axis nach rechts** in ChartPane, dimmer Grid (`alpha=0.06` statt 0.12), **Current-Price-Tag** als pg.TextItem mit gelb-warning-Border am letzten Close.
+- **Custom VolumeItem** (`gui/chart/volume_item.py`): pg.GraphicsObject + QPicture-Blit-Pattern wie CandlestickItem. Bullish/Bearish mit alpha 0.4. **Fixt den Phase-4-BarGraphItem-Brush-Bug**: pro-Bar-Brushes funktionieren jetzt. `format_volume_compact()` produziert "47.5K" / "1.2M"-Strings, geteilt zwischen Volume-Y-Axis und Crosshair-OHLC-Box. **CompactVolumeAxis** zeigt nur zwei Ticks (0 und max).
+- **BottomTabs** (`gui/widgets/bottom_tabs.py`): 5 Tabs (Strategy Tester / Regime Detector / Trading / Logs / Output), jeweils zentriertes "Coming in Phase X"-Label. `tab_widgets`-Dict als Slot für spätere Inhalte. Tab-Bar nutzt die schon existierende QSS-Selected-Tab-Akzent-Underline.
+- **Crosshair-Modernisierung**: 1px dashed (`Qt.PenStyle.DashLine`) cosmetic, alpha 0.6. OHLC-Info-Box neu gestylt mit rounded border + accent_border, top-center positioniert. `format_ohlc()` produziert kompaktere One-Line-Strings mit K/M-Volume.
+- **Spacing-Tokens 1.4× erhöht**: xs 4→6, sm 8→11, md 12→16, lg 16→22, xl 24→32, xxl 32→44. Alle QSS-Regeln, die diese Tokens benutzen, lesen sich jetzt mit mehr Atem. Status-Bar-Font auf `mono`-Regular (war `mono_sm`), Section-Divider eingefügt.
+- **Validation**: 3 Before-Screenshots (Phase-4-Original) nach `docs/phase-4-screenshots/before/` verschoben, 3 After-Screenshots in `after/` generiert — Side-by-Side im PR.
+
+**Bestand**
+- 550 Tests grün (+37 neue für die UI-Komponenten). mypy --strict clean, ruff clean.
+- Side-Toolbar 9 Tests, TopBar 8 Tests, BottomTabs 4 Tests, VolumeItem 8 Tests, DateTimeAxisItem 5 Tests, plus erweiterte SymbolSelector/StrategyPicker-Tests.
+
+### Phase 4 — GUI Grundgerüst ✅
+
+**Foundation**
+- `qasync 0.28+` als runtime dep. PySide6-shipped QtAsyncio ist zu jung (erst stabil ab 6.8); qasync ist robuster + breit erprobt.
+- `BarRepository.list_symbols()` — alphabetisch sortierte Liste aller registrierten Symbole. Single ordered SELECT, kein JOIN.
+- `scripts/download_fonts.sh` zieht Inter 4.0 + JetBrains Mono 2.304 (beide OFL) per pin nach `assets/fonts/`. `.ttf` sind gitignored.
+- `tradeview.gui.fonts.load_bundled_fonts()` registriert die Files mit Qt's FontDatabase. Files fehlen? structlog-Warning `fonts.bundled.missing` mit exaktem Run-Hinweis, System-Sans/Mono als Fallback.
+- `tradeview.gui.app.bootstrap()` — idempotente QApplication-Factory: lädt Fonts, applied Stylesheet + pyqtgraph-Theme. Reuse existing instance wenn schon eine läuft (Test-Fixtures).
+
+**Custom Chart-Items (alle theme-only, keine Hex-Literals)**
+- `CandlestickItem` (pg.GraphicsObject): rendert OHLC in eine QPicture pro `set_data()`, blittet in `paint()` (pyqtgraph-empfohlener Fast-Path). Body-Breite aus Median-Gap. Bullish/Bearish-Farben aus theme.
+- `Crosshair`: zwei InfiniteLines, tracked via `sigMouseMoved`, snappt X-Linie zur nächsten Bar, exponiert OHLCRecord über `on_hover`-Callback. `format_ohlc()` produziert Mono-aligned-Einzeiler.
+- `downsample.lttb` und `downsample.every_nth`: beide preserven Endpoints und sliceen den OHLC-Tuple in Lockstep, sodass gepickte Candles ihre echten Werte behalten.
+
+**Widgets**
+- `ParameterEditor` (auto-generiert aus `Strategy.parameters()`): IntParam → QSpinBox, FloatParam → QDoubleSpinBox (Decimals aus Step-Magnitude), CategoricalParam → QComboBox. `parametersChanged(dict)` Signal mit kompletter State pro Edit. Strict TDD: 9 Tests vor der Implementierung.
+- `SymbolSelector` + `TimeframeSwitch` + `StrategyPicker`: drei Toolbar-Widgets mit explizitem Empty-State (disabled placeholder + tooltip mit CLI-Hint).
+
+**Panes**
+- `ChartPane` komponiert PlotWidget + CandlestickItem + Crosshair + OHLC-Hover-Label + Empty-State-Label. Empty-State-Path löscht gecachte Candles UND zeigt Hint-Text — kein stale plot hinter der Meldung.
+- `VolumePane` ist dünner Wrapper um PlotWidget mit BarGraphItem; X-Achse hart an ChartPane.view_box gelinkt. Y-AutoRange im Init disabled — sonst snappt der initiale Show-Resize Y zurück auf das default (-0.5, 0.5)-Range, wenn der BarGraphItem keine Bounds reportet.
+
+**MainWindow**
+- QMainWindow: Toolbar (Symbol / Timeframe / Strategy / Refresh), zentrales Vertical-QSplitter (Chart 4:1 Volume), horizontales QSplitter mit Parameters-GroupBox, Status-Bar (DB / Range / FPS), Menüs (File / View / Help mit toggle-volume, toggle-fullscreen).
+- `qasync.asyncSlot` für `_populate_symbols` und `_reload`. Symbol-/TF-Wechsel triggert `_schedule_reload` → async Bars-Fetch → ChartPane.set_data + VolumePane.set_data.
+- Default-Range: 90 Tage zurück von `latest_bar()`. Empty-State-Strings tragen exakte `tradeview ingest dukascopy ...`-CLI-Hints.
+- QSettings("TradeView", "TradeView") für Window-Geometry + State + beide Splitter-States; restore in `__init__`, save in `closeEvent`.
+
+**CLI**
+- `tradeview gui [--strategies-dir]` (lazy import von gui-modulen aus cli/__init__, damit Click-Group ohne PySide6 importierbar bleibt).
+- bootstrap() → qasync.QEventLoop(app) → MainWindow.show() → loop.call_later(0.01, window.start) → loop.run_forever().
+
+**Validation (P4-10)**
+- `tests/integration/validation/p4_screenshots.py` headless-Qt-Script generiert die 3 PR-Screenshots gegen echte 1mo-NQ_100-M5-Daten:
+  - `01_main_with_data.png` — NQ_100 Candles + Volume + Status-Bar (5 568 bars, 2024-02-01..2024-02-29)
+  - `02_parameter_editor.png` — Strategy `SmaCrossoverIndicatorBased` ausgewählt, `fast_period=20` + `slow_period=50` als QSpinBoxes
+  - `03_empty_state.png` — zentrierte Hint-Box mit `tradeview ingest dukascopy --symbol UNREGISTERED_SYMBOL ...`
+- Pyqtgraph BarGraphItem brushes-Parameter wird in dieser pyqtgraph-Version nicht per-Bar gefärbt (alle weiß) — Polish-Item.
+
+**Bestand**
+- 514 Tests grün (+61 Tests aus P4: gui/fonts, gui/app, gui/chart, gui/widgets, gui/panes, gui/main_window). mypy --strict clean, ruff clean.
+- Dukascopy-M5-CAGGs sind volume-NULL by-design; das Screenshot-Skript synthesiert eine HL-Range-Proxy-Volume nur für die Demo.
 
 ### Phase 3 — Strategy API + Indikatoren ✅ (BREAKING gegenüber Phase 2)
 
@@ -89,14 +152,14 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🚧 Mitten drin
 
-Phase 3 inhaltlich fertig, **PR-Eröffnung als nächster Schritt** (P3-14). Branch `feature/p3-strategy-api-indicators` ist gepusht und grün.
+Phase 4 inhaltlich fertig, **PR-Eröffnung als nächster Schritt**. Branch `feature/p4-gui-grundgeruest` ist gepusht und grün, 3 Screenshots committed.
 
 ## 🔜 Direkt als Nächstes
 
-1. PR für Phase 3 öffnen — Titel `feat(strategy)!: Phase 3 — Strategy API + indicators (BREAKING)`. BREAKING-Note im Body: Strategien brauchen jetzt `version` (SemVer) als ClassVar, `on_end` ist `on_stop`, `on_fill` hat neue Signatur `(ctx, fill, trade)`.
-2. Strategy-Template (`strategies/_template.py`) als Follow-up reparieren: `timeframes = (Timeframe.M5,)` statt `("5m",)`, `on_bar(ctx, bar)` ohne `timeframe`-Parameter, `on_fill(ctx, fill, trade)` mit Trade-Argument, `position().is_flat()` als Methode.
-3. Numba-Hot-Paths sind **bewusst nicht** Teil von Phase 3 (YAGNI-Entscheidung). Kommt wenn Profiling es rechtfertigt — nicht prophylaktisch.
-4. Nach Merge: Phase 4 (GUI-Chart-Panel) gemäß `docs/roadmap.md`.
+1. PR für Phase 4 öffnen — Titel `feat(gui): Phase 4 — GUI-Grundgerüst`. Screenshots im PR-Body verlinken; qasync-statt-QtAsyncio-Entscheidung begründen.
+2. Strategy-Template (`strategies/_template.py`) als Follow-up reparieren — siehe Phase-3-Notiz.
+3. Volume-Pane bullish/bearish-Brushes: BarGraphItem ignoriert per-Bar-brushes-Liste in dieser pyqtgraph-Version. Workaround: pro Bar einzelnes Rect über ein eigenes GraphicsItem zeichnen (analog zu CandlestickItem), oder Upgrade testen. Polish-Item für Phase 5.
+4. Nach Merge: Phase 5 (Backtest-Replay) gemäß `docs/roadmap.md`. Hier kommt das stretch-goal "Indikator-Overlay auf Chart" natürlich rein, weil Strategy-Run und Indikator-Werte zusammenkommen.
 
 ## ❓ Offene Fragen / Entscheidungen
 
@@ -130,6 +193,7 @@ Phase 3 inhaltlich fertig, **PR-Eröffnung als nächster Schritt** (P3-14). Bran
 - `tradeview/indicators/__init__.py` MUSS alle Built-in-Submodule importieren, sonst sind die `@register_indicator`-Decorators nie gelaufen wenn nur via `from tradeview.indicators.base import IndicatorCache` reingegangen wird. Python triggert beim `pkg.submodule`-Import zwar das `pkg/__init__.py`, aber nur einmal — wer den `__init__` leer lässt, hat eine leere Registry.
 - IndicatorCache "lazy-prewarm beim ersten Request" füttert Bars NUR in die neue Instanz, nicht über `update_for_bar(...)`-Schleife (sonst werden andere bestehende Indicators doppelt gefüttert). In Context-`indicator()` direkt `inst.update(past_bar)` aus dem History-Buffer.
 - on_fill-Reversal-Split: Engine misst `prev_qty = position.qty` vor `apply_fill`, `new_qty` danach. Wenn `prev_qty != 0 and new_qty != 0 and sign(prev_qty) != sign(new_qty)`: künstliche close_fill + open_fill (commission nur im close_fill, nicht doppelt) und zweimal on_fill — close mit Trade, open mit None.
+- **`strftime("%b")` ist locale-sensitive** — gibt "März" auf DE-Systemen statt "Mar". Für UI-Code mit fixer Sprach-Konvention (Phase 4-UI: alles English) immer eine eigene Monatsnamen-Tabelle indexiert by `dt.month`. Gleicher Reflex für %A (Wochentag), %p (AM/PM). Locale-Detection-Bugs sind silent — Tests rendern lokal grün und failen auf einem anderen System.
 - **Indikator-Definitions-Wahlen sind nicht universell. Wir folgen TA-Lib wo Konflikte bestehen.** Bei Indikator-Bug-Reports zuerst prüfen: Implementations-Wahl oder echter Bug? Konkrete Phase-3-Fälle dokumentiert in `docs/phase-3-validation.md` §1: (a) BollingerBands stdev `N-1` (TA-Lib) vs. `N` (Bollingers Original), (b) ATR seed inkl. bar-0 `TR=high-low` vs. Wilders Skip-Bar-0. Beide Diskrepanzen sind nicht-Bugs — Vergleichswerte aus Drittlib-Implementationen ≠ unsere Werte ist erwartetes Verhalten, solange unsere Equivalence-Snapshot-Tests grün bleiben.
 
 ---
@@ -145,3 +209,6 @@ Phase 3 inhaltlich fertig, **PR-Eröffnung als nächster Schritt** (P3-14). Bran
 | 2026-05-19/20 | 2 | Backtest-Engine vollständig: docs/backtest-semantics.md als Single Source of Truth + Order-Types + Slippage/Commission + Matching mit Hypothesis-Property + EventLog (JSONL+Parquet) + SimulatedBroker mit equity-Disziplin + Metrics + Strategy ABC + BacktestContext + BacktestEngine + 10 Snapshot-Szenarien + Look-ahead-Detektor + Determinismus & Property-Tests. 340 Tests grün. |
 | 2026-05-20 | 2-val | End-to-End-Validierung gegen reale NQ_100-Dukascopy-Daten (7.6M 1s-Bars über 6 Monate). 5 Validation-Skripte unter `tests/integration/validation/`. Report: `docs/phase-2-validation.md`. Korrektheit überall belegt (cash↔trade drift = 0.0 exact über 196 Trades, keine Look-Ahead-Lecks). Performance-Bug `pending_orders O(N*T)` entdeckt und gefixt: 90d-Backtest 16min → 28s, ratio 90d/1d 0.069 → 0.805. Follow-up-Issues #6 (ORDER_PLACED) + #7 (fill-time-spread doc) angelegt. |
 | 2026-05-19 | 3 | Phase 3 komplett (BREAKING): Param-System + Strategy-ABC-Rebuild + RegimeDetector-Stub + StrategyContext-Vollausbau + Indicator-Framework mit 11 Built-ins (SMA/EMA/WMA/RSI/MACD/BB/ATR/Stochastic/ADX/VWAP/OBV) inkl. Equivalence-Tests, Plugin-Registry, Engine-Integration (warmup_bars, on_fill-mit-Reversal-Split, indicator-cache-update-pro-Bar), Phase-2→3-Test-Migration (`version="0.1.0"`-Pflicht, `on_end`→`on_stop`), End-to-End-Equivalence-Test indicator-based vs. manual SMA-Crossover. 453 Tests grün, mypy --strict + ruff clean. Branch `feature/p3-strategy-api-indicators` gepusht, PR steht an. |
+| 2026-05-20 | 3-val | Light End-to-End-Validation Phase 3 gegen 3 Monate echter NQ_100-Dukascopy: SMA/EMA/WMA/RSI/MACD/BB-middle bit-identisch zur pandas-Referenz, BB-upper/lower + ATR-Seed dokumentierte definitionswahl-Drift (TA-Lib N-1 vs. Bollingers N; Wilder-bar-0-skip), indicator-based vs. manual SMA-Crossover byte-identisch über 196 Trades + 0.0 final-cash diff, Cache 33→10 update-calls (ratio 0.30), Error-Handling alle 3 Fälle korrekt, SMA(20) 8.6ms+RSI(14) 22.8ms auf 100k Bars (Budget 100/200ms). Report: `docs/phase-3-validation.md`. Docstring-Updates für BB/ATR mit Konventions-Hinweis. PR #10 squash-merged. |
+| 2026-05-20 | 4 | Phase 4 GUI-Grundgerüst komplett: bundled-Fonts (Inter+JetBrainsMono via download-script, gitignored), themed QApplication-Bootstrap, Custom CandlestickItem (QPicture-blit pattern) + Crosshair + downsample (every_nth/LTTB), ParameterEditor auto-generiert aus Strategy.parameters() (strict TDD 9 Tests), SymbolSelector+TimeframeSwitch+StrategyPicker mit Empty-State-UX, ChartPane+VolumePane (X-link, Y-Bounds-Quirk gefixt), MainWindow mit Toolbar+Splitter+Sidebar+Status+Menü+QSettings-Persistenz, qasync-async-Reload, `tradeview gui`-CLI (lazy-imported um pre-commit mypy ohne PySide6 zu halten). 514 Tests grün (+61). 3 PR-Screenshots in `docs/phase-4-screenshots/` gegen reale NQ_100-Daten. Branch `feature/p4-gui-grundgeruest` gepusht, PR steht an. |
+| 2026-05-21 | 4-UI | TradingView-Look-Modernisierung vor Phase 5: qtawesome-Icons, linke SideToolbar (Strategy Library / Indicators / Configurations / Regime Detectors / Settings — alle als Phase-X-Stubs), restructured TopBar mit editable Symbol-Search + segmented TF + Icon-Actions, DateTimeAxisItem mit 4 Zoom-Format-Stufen, Y-Axis nach rechts + Current-Price-Tag (yellow border), Custom VolumeItem (BarGraphItem-Brush-Bug aus Phase 4 strukturell gefixt) mit kompakter K/M-Y-Axis, BottomTabs-Strip (5 Phase-Stubs), 1px-dashed Crosshair + repositioned OHLC-Info-Box, spacing-Tokens 1.4×, hidden Menubar → Settings-Popup. **Locale-Bug entdeckt+gefixt**: `strftime("%b")` rendert "März" auf DE-Systemen; jetzt hardcoded engl. Monatstabelle. 550 Tests grün (+37). Before/After-Screenshots in `docs/phase-4-screenshots/{before,after}/`. Branch `feature/p4-ui-tradingview-look` gepusht. |

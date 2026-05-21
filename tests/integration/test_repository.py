@@ -366,6 +366,30 @@ async def test_get_bars_propagates_symbol_not_found(
         assert "tradeview symbols add MISSING" in str(exc_info.value)
 
 
+# ─── list_symbols ────────────────────────────────────────────────────────────
+
+
+async def test_list_symbols_returns_empty_for_clean_db(
+    clean_db: None,
+    raw_conn: psycopg.Connection,
+) -> None:
+    async with BarRepository.from_settings() as repo:
+        assert await repo.list_symbols() == []
+
+
+async def test_list_symbols_returns_registered_symbols_sorted(
+    clean_db: None,
+    raw_conn: psycopg.Connection,
+) -> None:
+    # Insert out of alphabetical order to confirm we sort.
+    _register_symbol(raw_conn, "NQ_100")
+    _register_symbol(raw_conn, "ES")
+    _register_symbol(raw_conn, "EUR_USD")
+    async with BarRepository.from_settings() as repo:
+        symbols = await repo.list_symbols()
+    assert symbols == ["ES", "EUR_USD", "NQ_100"]
+
+
 # ─── decimal-as-float codec ──────────────────────────────────────────────────
 
 
