@@ -14,13 +14,45 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + **5 ✅ (gemergt als PR #15)** — Backtest-Replay live auf main. Strategy-Tester-Tab läuft echte Backtests via QThread, ReplayController treibt Chart + Volume + Equity-Pane + Oszillator-Pane + Trade-Marker + Metrics + Trade-List. 643 Unit-Tests grün, mypy strict + ruff clean, CI grün (Lint 1m17s, Tests 2m17s), Validation gegen 1 Monat NQ_100 zeigt 58 Trades / +$16,388.45 / 2,928 bars/sec Replay-Throughput an MAX-Speed.
-**Branch:** main (P5 gemergt, kein offener Feature-Branch).
-**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat Phase-2-Reste — als Follow-up-Issue tracken. R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec (Forward-Step + Seek decken die UX). Twin-Y für gemischte Sub-Indikator-Scales (RSI vs MACD) bleibt Phase-8-Design-Item.
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + **5 ✅ + Validation-Sweep ✅ (gemergt als PR #15 + #17)** — Backtest-Replay live auf main, Phase 5 als "robust für Phase 5b" verifiziert. 28 neue Integration-Tests (E2E + Replay-Flow + GUI-Smoke + Edge-Cases + Perf-Regression), keine Phase-5-Production-Bugs gefunden. CI hat jetzt eine saubere Trennung: `Tests` (gating, slow ausgeschlossen) + `Perf Regression (optional, continue-on-error)` für Hardware-Trend-Monitoring. Per-Hardware-Class Perf-Tabellen in `docs/testing.md`.
+**Branch:** main (P5 + validation-sweep gemergt, kein offener Feature-Branch).
+**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. Strategy-Template (`strategies/_template.py`) hat Phase-2-Reste — als Follow-up-Issue tracken. R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec (Forward-Step + Seek decken die UX). Twin-Y für gemischte Sub-Indikator-Scales (RSI vs MACD) bleibt Phase-8-Design-Item. Fünf Observations aus dem Validation-Sweep für Phase 5b im Report `tests/integration/p5_validation_report.md` §5.
 
 ---
 
 ## ✅ Heute / diese Session erledigt
+
+### Phase 5 Validation-Sweep + CI-Trennung (PR #17) ✅
+
+Vor Phase 5b: fünf neue Integration-Test-Files unter `tests/integration/` (28 Tests insgesamt) plus ein Verdict-Report. Ziel war Robustheit zu prüfen bevor der Optimizer das Replay-System 200+ mal pro Run aufruft.
+
+- **`test_p5_e2e_backtest_run.py`** (4): Plugin-Discovery → Engine → Result + EventLog-Types + IndicatorCache-Round-Trip via `compute_indicator_series`.
+- **`test_p5_replay_flow.py`** (5): step / seek / speed-mapping / look-ahead-guard (Trade-Exit ≤ Cursor-Time) / MAX-Throughput.
+- **`test_p5_gui_smoke.py`** (8): MainWindow-Construction, Strategy-Tester programmatic-configure, ReplayControls Button-State, Bottom-Tab-Switching. Folgt dem existierenden manual-`qapp`-Fixture-Pattern (kein pytest-qt-Dep).
+- **`test_p5_edge_cases.py`** (7): Never-trade, always-trade, 1-bar, 0-bar, unknown-symbol → `SymbolNotFoundError`, empty-replay, single-bar-replay.
+- **`test_p5_perf_regression.py`** (4, `@pytest.mark.slow`): Engine-Throughput, Replay-1x-Latency, Replay-MAX-Throughput, Indicator-Cache-Hit-Rate.
+
+**Keine Phase-5-Production-Bugs gefunden.** Zwei test-side Issues self-fixed während des Sweeps: timeframe-mismatch in `compute_indicator_series`-Test (M1 vs strategy.timeframes=M5), Off-by-one im Tick-Counter weil `ReplayController.load(...)` ein initial `tickChanged(0)` für Widget-Paint feuert (intended behavior). Beide im Report dokumentiert damit sie keine False-Positive-Investigation in der Zukunft auslösen.
+
+**CI-Tuning-Issue beim ersten Push entdeckt**: Perf-Tests verlangen 100k bars/sec auf der SMA-Path, GH-Actions-Runner schafft 50k, Apple-Silicon-Dev-Machine 130k. **Fix: Slow-Tests aus dem CI-Default-Gate ausschließen + separater optionaler Perf-Job mit `continue-on-error: true`.**
+- `pyproject.toml addopts += ["-m", "not slow"]` — Default-Sweep skippt perf
+- `.github/workflows/ci.yml` neuer Job `Perf Regression (optional)` mit `pytest -m slow -s`, mirror-environment vom Tests-Job (Qt-deps + Timescale + Migration). `continue-on-error: true` → rot hier blockt keinen Merge
+- `docs/testing.md` neu: Fast/Integration/Slow-Layering, Per-Hardware-Class-Tabelle (Apple Silicon ~130k, x86 GH-Runner ~50k, älterer x86-Laptop ~40k), "CI hardware is not a benchmark machine" als explizite Regel gegen das Versuchen Targets klein zu schrauben um CI grün zu kriegen.
+
+Verifikation: PR #17 finale CI mit drei Jobs:
+- `Lint & Type Check`: ✅ pass (1m17s)
+- `Tests` (slow excluded): ✅ pass (2m26s) — gating
+- `Perf Regression (optional)`: ❌ fail (3m14s) — Hardware-Mismatch sichtbar, blockt nicht (`UNSTABLE` aber `MERGEABLE`)
+
+Performance-Zahlen aus dem Sweep (Apple Silicon Dev-Machine, alle deutlich über Target):
+- Engine SMA-Crossover: **~129–139 k bars/sec** (Target > 100 k)
+- Replay 1x Tick-Latency: **0.01 ms / step** (Target < 5 ms)
+- Replay MAX: **~2 650–2 760 bars/sec** (Target > 1 500)
+- Indicator-Cache Hit-Rate: **99.2 %** (Target > 60 %)
+
+Fünf Observations für Phase 5b im Report `tests/integration/p5_validation_report.md` §5 — alle non-blocking aber relevant für Optimizer-Design (engine-throughput strategy-specific, ReplayController QObject-bound also Optimizer-Trials direkt durch Engine routen, IndicatorCache.handles() snapshot-list, empty-bars result ist "uninitialized reasonable defaults" → Optimizer als "skipped" treaten).
+
+**Verdict: Phase 5 robust für Phase 5b — yes.**
 
 ### Phase 5 — Backtest-Replay ✅
 
@@ -183,11 +215,11 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 ## 🚧 Mitten drin
 
-Nichts offen. PR #15 (Phase 5) squash-gemergt, main ist grün, lokaler main gepullt, Feature-Branch lokal+remote gelöscht. Saubere Startposition für Phase 5b.
+Nichts offen. PR #17 (Validation-Sweep + CI-Trennung) squash-gemergt, main ist grün, lokaler main gepullt, Feature-Branch lokal+remote gelöscht. Saubere Startposition für Phase 5b.
 
 ## 🔜 Direkt als Nächstes
 
-1. **Phase 5b (Parameter-Optimizer)** gemäß `docs/roadmap.md`. Param-Klassen (`IntParam`/`FloatParam`/`CategoricalParam`) sind schon aus Phase 3 da; was fehlt: `Optimizer`-ABC, GridSearch/RandomSearch/Bayesian (Optuna), `ProcessPoolExecutor`-Parallelisierung, Result-Caching (Hash über Daten + Params + Strategy-Version), DB-Persistierung von Optimizer-Runs, plus Optimizer-Fenster im GUI mit Range-Editor + Live-Progress + Result-Tabelle + 2D-Heatmap.
+1. **Phase 5b (Parameter-Optimizer)** gemäß `docs/roadmap.md`. Param-Klassen (`IntParam`/`FloatParam`/`CategoricalParam`) sind schon aus Phase 3 da; was fehlt: `Optimizer`-ABC, GridSearch/RandomSearch/Bayesian (Optuna mit SQLite-Storage), `ProcessPoolExecutor`-Parallelisierung, Trial-Caching, DB-Persistierung von Optimizer-Runs, plus Optimizer-Fenster im GUI mit Range-Editor + Live-Progress + Result-Tabelle + 2D-Heatmap. Risiken: Overfitting-Schutz (Mindest-Sample-Size), Train/Test-Split-Option, Param-Validation pro Trial.
 2. Strategy-Template (`strategies/_template.py`) Phase-2-Reste reparieren — als kleiner separater Follow-up-PR, nicht in Phase 5b reinmischen.
 3. R-Multiple im Trade-Tooltip braucht SL-Distanz auf Trade-Record — Phase 8 wenn Drawing-Tools die Brackets visualisieren.
 4. Twin-Y / per-series Y-Scaling im OscillatorPane für gemischte Scales (RSI 0-100 + MACD ±0.5) — Phase 8 Design-Call zusammen mit dem Indikator-Editor.
@@ -247,3 +279,4 @@ Nichts offen. PR #15 (Phase 5) squash-gemergt, main ist grün, lokaler main gepu
 | 2026-05-21 | 4-UI | TradingView-Look-Modernisierung vor Phase 5: qtawesome-Icons, linke SideToolbar (Strategy Library / Indicators / Configurations / Regime Detectors / Settings — alle als Phase-X-Stubs), restructured TopBar mit editable Symbol-Search + segmented TF + Icon-Actions, DateTimeAxisItem mit 4 Zoom-Format-Stufen, Y-Axis nach rechts + Current-Price-Tag (yellow border), Custom VolumeItem (BarGraphItem-Brush-Bug aus Phase 4 strukturell gefixt) mit kompakter K/M-Y-Axis, BottomTabs-Strip (5 Phase-Stubs), 1px-dashed Crosshair + repositioned OHLC-Info-Box, spacing-Tokens 1.4×, hidden Menubar → Settings-Popup. **Locale-Bug entdeckt+gefixt**: `strftime("%b")` rendert "März" auf DE-Systemen; jetzt hardcoded engl. Monatstabelle. 550 Tests grün (+37). Before/After-Screenshots in `docs/phase-4-screenshots/{before,after}/`. Branch `feature/p4-ui-tradingview-look` gepusht. |
 | 2026-05-21 | 4-UI-merge | Vor dem Merge entdeckt: CI ist seit Phase 3 rot, P3+P4 wurden trotzdem gemergt. Zwei verschiedene Ursachen aufgeräumt in PR #13 (`chore/ci-gui-test-deps`): (a) Ubuntu-Runner ohne Qt-System-Libs — PySide6-Import in `tests/unit/gui/conftest.py` crashte mit `libEGL.so.1` schon zur Collection-Time; Fix via `apt-get install` der 12 nötigen Qt-Deps + `QT_QPA_PLATFORM=offscreen`. (b) Stale lokales Ruff-Cache versteckte I001 in `detectors/_template.py` + `strategies/_template.py`; `ruff check --no-cache .` reproduzierte sofort, `--fix` löste in einer Zeile pro File. Beides bundled in PR #13, squash-gemergt. Danach `feature/p4-ui-tradingview-look` auf neuen main rebased, beide CI-Jobs grün (1m18s + 2m7s), PR #12 squash-gemergt. Erste grüne CI seit `feat: Phase 2 — Backtest Engine (#5)`. |
 | 2026-05-21 | 5 | Phase 5 (Backtest-Replay) komplett implementiert: `Indicator.PANE` class-attr, `BacktestRunner` QThread + `progress_callback` im Engine, `BacktestResult.indicator_cache` exponiert, `ReplayController` state-machine (forward + seek, kein backwards per Spec), `compute_indicator_series` mit `Indicator.batch_compute` post-run, `TradeMarkerOverlay` via `pg.ScatterPlotItem` mit `format_trade_tooltip` (Long/Short × Entry/Exit, P&L-colored), `EquityCurvePane` + `OscillatorPane` (X-linked, replay-cursor-aware), `MetricsView` + `TradeListView` (filter All/Profitable/Lossy) + `OrderBookStub` (Phase-7 stub) im Output-Tab, `ReplayControls` (Play/Stop/Step + Speed-Combo + Timeline-Slider), `StrategyTesterTab` Input-UI, MainWindow-Wiring (RunRequest → async Bar-Fetch → QThread → load ReplayController → fan-out tickChanged). 643 unit tests grün, mypy --strict + ruff clean. Validation gegen 1mo NQ_100: 58 trades / +$16,388.45 final P&L; ReplayController bei MAX: 2,928 bars/sec (target 1,000). 4 PR-Screenshots gegen reale Daten. PR #15 squash-gemergt mit grüner CI (Lint 1m17s + Tests 2m17s). |
+| 2026-05-21 | 5-val | Phase-5 Vollständigkeits-Check vor Phase 5b. 28 neue Integration-Tests in `tests/integration/test_p5_*.py` (E2E + Replay-Flow + GUI-Smoke + Edge-Cases + Perf-Regression). Keine Phase-5-Production-Bugs gefunden; Verdict-Report `tests/integration/p5_validation_report.md` mit Per-Hardware-Performance-Zahlen + 5 Observations für Phase 5b. CI-Tuning beim ersten Push: Perf-Targets sind für Apple-Silicon-Dev-Hardware (~130k bars/sec) kalibriert, GH-Actions schafft nur ~50k — gefixt mit `pyproject.toml addopts += "-m not slow"` + separater optionaler `Perf Regression` Job mit `continue-on-error: true` + `docs/testing.md` mit Per-Hardware-Class-Tabellen. PR #17 final: Lint+Tests grün gating, Perf rot non-gating wie designed. Merge-Pattern für hardware-sensitive Tests etabliert. |
