@@ -40,7 +40,7 @@ SYMBOL = "NQ_100"
 TF = Timeframe.M5
 LOOKBACK_DAYS = 90
 
-OUT_DIR = Path(__file__).resolve().parents[3] / "docs" / "phase-4-screenshots"
+OUT_DIR = Path(__file__).resolve().parents[3] / "docs" / "phase-4-screenshots" / "after"
 
 
 def _load_test_strategy() -> type[Strategy]:
