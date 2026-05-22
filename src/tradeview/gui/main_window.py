@@ -29,8 +29,9 @@ phase.
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import TYPE_CHECKING
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 import qasync
@@ -49,8 +50,11 @@ from PySide6.QtWidgets import (
 )
 
 from tradeview.backtest.engine import BacktestResult
+from tradeview.config import get_settings
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
+from tradeview.data.storage._pool import create_pool
+from tradeview.data.storage.optimizer_repository import OptimizerRepository
 from tradeview.data.storage.repository import BarRepository
 from tradeview.data.types import Bar, Timeframe
 from tradeview.discovery.registry import Registry
@@ -64,7 +68,17 @@ from tradeview.gui.replay.indicator_series import compute_indicator_series
 from tradeview.gui.replay.runner import BacktestRunner, RunConfig
 from tradeview.gui.theme import colors, fonts
 from tradeview.gui.widgets.bottom_tabs import BottomTabs
+from tradeview.gui.widgets.cache_hit_replay_dialog import (
+    CacheHitChoice,
+    CacheHitReplayDialog,
+)
 from tradeview.gui.widgets.metrics_view import MetricsView
+from tradeview.gui.widgets.optimizer_tab import (
+    OptimizerMethod,
+    OptimizerRunRequest,
+    OptimizerTab,
+    OptimizerTabState,
+)
 from tradeview.gui.widgets.order_book import OrderBookStub
 from tradeview.gui.widgets.parameter_editor import ParameterEditor
 from tradeview.gui.widgets.replay_controls import ReplayControls
@@ -77,6 +91,17 @@ from tradeview.gui.widgets.strategy_tester_tab import (
 from tradeview.gui.widgets.top_bar import TopBar
 from tradeview.gui.widgets.trade_list import TradeListView
 from tradeview.logging import get_logger
+from tradeview.optimization.objective import build_objective
+from tradeview.optimization.optimizer import (
+    BayesianOptimizer,
+    GridSearchOptimizer,
+    Optimizer,
+    RandomSearchOptimizer,
+)
+from tradeview.optimization.pool_runner import PoolOptimizerRunner
+from tradeview.optimization.runner import OptimizerRunner, RunSpec
+from tradeview.optimization.search_space import SearchSpace
+from tradeview.optimization.trial import Trial
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -203,10 +228,16 @@ class MainWindow(QMainWindow):
 
         # ─── Strategy Tester tab + Output tab content ────────────────
         self.strategy_tester_tab = StrategyTesterTab()
+        self.optimizer_tab = OptimizerTab()
         self.metrics_view = MetricsView()
         self.trade_list_view = TradeListView()
         self.order_book_stub = OrderBookStub()
         self._mount_phase5_tabs()
+
+        # ─── optimizer state ─────────────────────────────────────────
+        self._optimizer_task: asyncio.Task[Any] | None = None
+        self._optimizer_dashboard_proc: Any | None = None  # QProcess at runtime
+        self._optimizer_study_path: Path | None = None
 
         # ─── runner state ────────────────────────────────────────────
         self._runner: BacktestRunner | None = None
@@ -257,6 +288,12 @@ class MainWindow(QMainWindow):
         self.replay_controller.tickChanged.connect(self._on_replay_tick)
         self.strategy_tester_tab.runRequested.connect(self._on_run_requested)
 
+        # Optimizer-tab wiring. Three signals: run / stop / replay.
+        self.optimizer_tab.optimizerRunRequested.connect(self._on_optimizer_run_requested)
+        self.optimizer_tab.optimizerStopRequested.connect(self._on_optimizer_stop_requested)
+        self.optimizer_tab.replayRequested.connect(self._on_optimizer_replay_requested)
+        self.optimizer_tab.set_dashboard_handler(self._on_optimizer_dashboard_clicked)
+
         # ─── restore persisted geometry / state ──────────────────────
         self._restore_geometry()
 
@@ -302,6 +339,7 @@ class MainWindow(QMainWindow):
         self._db_label.setText(f"DB: ok ({len(symbols)} symbols)")
         self.symbol_selector.set_symbols(symbols)
         self.strategy_tester_tab.set_symbols(symbols)
+        self.optimizer_tab.set_symbols(symbols)
         # set_symbols already emits symbolChanged for the first entry,
         # which schedules the bar reload via _on_symbol_changed.
 
@@ -382,6 +420,7 @@ class MainWindow(QMainWindow):
         self._discovered_strategies = dict(result.strategies)
         self.strategy_picker.set_discovery_result(result, source_dir=str(self._strategies_dir))
         self.strategy_tester_tab.set_strategies(self._discovered_strategies)
+        self.optimizer_tab.set_strategies(self._discovered_strategies)
 
     def _show_no_data(self, symbol: str, tf: Timeframe) -> None:
         msg = (
@@ -471,6 +510,7 @@ class MainWindow(QMainWindow):
         slots = self.bottom_tabs.tab_widgets
         for name, content in (
             ("Strategy Tester", self.strategy_tester_tab),
+            ("Optimizer", self.optimizer_tab),
             ("Output", self._build_output_tab()),
         ):
             placeholder = slots.get(name)
@@ -685,3 +725,213 @@ class MainWindow(QMainWindow):
         s.setValue("MainWindow/splitter", self._splitter.saveState())
         s.setValue("MainWindow/sidebar_splitter", self._sidebar_splitter.saveState())
         s.setValue("MainWindow/outer_splitter", self._outer_splitter.saveState())
+
+    # ─── optimizer wiring ────────────────────────────────────────────
+
+    @qasync.asyncSlot(object)  # type: ignore[untyped-decorator]
+    async def _on_optimizer_run_requested(self, request: OptimizerRunRequest) -> None:
+        """Drive a parameter sweep end-to-end.
+
+        Workers==1 routes through `OptimizerRunner` (no parquet hop,
+        no pool spawn). Workers>1 uses `PoolOptimizerRunner` which
+        only works when we know the plugin dir for the workers to
+        re-discover the strategy class on init. The auto-fallback
+        path warns the user instead of silently downgrading.
+        """
+        if request.n_workers > 1 and self._strategies_dir is None:
+            QMessageBox.warning(
+                self,
+                "Optimizer: Pool not available",
+                "Multi-worker runs need a strategies directory so workers "
+                "can re-discover the strategy class. Falling back to "
+                "Workers=1.",
+            )
+            effective_workers = 1
+        else:
+            effective_workers = request.n_workers
+
+        # Build the search space from the tab's RangeEditor. Validation
+        # already happened on the Run-click; this is just the conversion.
+        space = self.optimizer_tab._range_editor.build_search_space()
+
+        # Build the optimizer + count expected trials. For Bayesian
+        # with persist-Optuna, an SQLite storage URL goes under
+        # Settings.optuna_dir so the dashboard subprocess can find it.
+        optimizer = self._build_optimizer(request, space)
+        n_planned = self._trial_budget(request, optimizer)
+
+        self.optimizer_tab.reset_for_new_run(n_planned_trials=n_planned)
+        self.optimizer_tab.set_state(OptimizerTabState.RUNNING, "Running optimization…")
+        self.optimizer_tab.increment_in_flight(n_planned)
+
+        # Build the runner. The asyncpg pool lives only for the duration
+        # of this run -- the optimizer doesn't share the GUI's read pool
+        # because it needs the numeric_as_float=False codec for some
+        # writes (kept symmetric with the offline runner for safety).
+        try:
+            db_pool = await create_pool(min_size=1, max_size=4)
+        except Exception as exc:  # pragma: no cover — wiring error
+            self.optimizer_tab.set_state(OptimizerTabState.FAILED, f"DB connect failed: {exc}")
+            return
+        bar_repo = BarRepository(db_pool)
+        opt_repo = OptimizerRepository(db_pool)
+
+        spec = RunSpec(
+            strategy_cls=request.strategy_cls,
+            symbol=request.symbol,
+            start=request.start,
+            end=request.end,
+            search_space=space,
+            objective=build_objective(request.objective_name),
+            initial_cash=100_000.0,
+        )
+
+        def on_trial(trial: Trial) -> None:
+            self.optimizer_tab.add_trial(trial)
+            self.optimizer_tab.increment_in_flight(-1)
+
+        try:
+            if effective_workers == 1:
+                runner_seq = OptimizerRunner(bar_repo=bar_repo, optimizer_repo=opt_repo)
+                self._optimizer_task = asyncio.create_task(
+                    runner_seq.run(spec, optimizer, on_trial=on_trial)
+                )
+            else:
+                # Plugin dir was validated above when workers > 1.
+                assert self._strategies_dir is not None
+                runner_pool = PoolOptimizerRunner(
+                    bar_repo=bar_repo,
+                    optimizer_repo=opt_repo,
+                    plugin_dir=self._strategies_dir,
+                )
+                self._optimizer_task = asyncio.create_task(
+                    runner_pool.run(spec, optimizer, n_workers=effective_workers, on_trial=on_trial)
+                )
+            await self._optimizer_task
+        except asyncio.CancelledError:
+            # User pressed Stop. The pool context manager called
+            # shutdown(cancel_futures=True) so we're cleanly drained.
+            self.optimizer_tab.set_state(OptimizerTabState.IDLE, "Stopped.")
+        except Exception as exc:  # pragma: no cover — wiring/error path
+            _log.exception("optimizer.run_failed")
+            self.optimizer_tab.set_state(OptimizerTabState.FAILED, f"Failed: {exc}")
+        else:
+            self.optimizer_tab.set_state(OptimizerTabState.DONE, "Done.")
+        finally:
+            self._optimizer_task = None
+            await db_pool.close()
+
+    def _on_optimizer_stop_requested(self) -> None:
+        """Cancel the running optimizer task.
+
+        Cancellation propagates through the runner's pool context
+        manager so already-submitted workers finish cleanly; the
+        in-flight counter in the tab drains to zero via on_trial.
+        """
+        if self._optimizer_task is not None and not self._optimizer_task.done():
+            self._optimizer_task.cancel()
+
+    def _on_optimizer_replay_requested(self, trial: Trial) -> None:
+        """User double-clicked a row. Cached trials get the
+        confirmation dialog; live trials open the replay directly.
+
+        Phase-5b-MVP scope: the actual "open replay" path is a stub
+        -- the replay surface today is wired to a single backtest
+        run, not to arbitrary historical runs. We log the intent and
+        show a status hint instead of mis-wiring it.
+        """
+        if trial.status == "cached" and trial.backtest_run_id is not None:
+            dlg = CacheHitReplayDialog(
+                backtest_run_id=trial.backtest_run_id,
+                trial_number=trial.trial_number,
+                parent=self,
+            )
+            dlg.exec()
+            if dlg.choice() is CacheHitChoice.RE_RUN_TRIAL:
+                _log.info(
+                    "optimizer.replay.rerun_trial_requested",
+                    trial_number=trial.trial_number,
+                )
+                self.optimizer_tab._status_label.setText(
+                    "Re-run trial: queue this with workers=1 then click Show in Replay again."
+                )
+                return
+            if dlg.choice() is CacheHitChoice.OPEN_ORIGINAL:
+                _log.info(
+                    "optimizer.replay.open_original_requested",
+                    backtest_run_id=trial.backtest_run_id,
+                )
+                self.optimizer_tab._status_label.setText(
+                    f"Open original replay #{trial.backtest_run_id} — "
+                    f"replay-surface wiring lands in Phase 5b+."
+                )
+                return
+            # Cancelled.
+            return
+        _log.info("optimizer.replay.requested", trial_number=trial.trial_number)
+        self.optimizer_tab._status_label.setText(
+            f"Replay trial #{trial.trial_number} — replay-surface wiring lands in Phase 5b+."
+        )
+
+    def _on_optimizer_dashboard_clicked(self) -> None:
+        """Launch optuna-dashboard against the current study's SQLite.
+
+        Subprocess survives a single GUI session; killed on close().
+        """
+        if self._optimizer_study_path is None:
+            QMessageBox.information(
+                self,
+                "Optuna Dashboard",
+                "Dashboard requires a Bayesian run with 'Persist Optuna "
+                "study' checked. Start such a run first.",
+            )
+            return
+        from PySide6.QtCore import QProcess  # noqa: PLC0415
+
+        if self._optimizer_dashboard_proc is None:
+            proc = QProcess(self)
+            proc.setProgram("optuna-dashboard")
+            proc.setArguments([f"sqlite:///{self._optimizer_study_path}"])
+            proc.start()
+            self._optimizer_dashboard_proc = proc
+        QMessageBox.information(
+            self,
+            "Optuna Dashboard",
+            "Dashboard started at http://localhost:8080 (default). Open it in your browser.",
+        )
+
+    def _build_optimizer(self, request: OptimizerRunRequest, space: SearchSpace) -> Optimizer:
+        """Construct the right Optimizer subclass for the request."""
+        if request.method is OptimizerMethod.GRID:
+            return GridSearchOptimizer(space)
+        if request.method is OptimizerMethod.RANDOM:
+            return RandomSearchOptimizer(space, n_trials=request.n_trials, seed=request.seed)
+        # Bayesian: optionally persist the study to disk.
+        storage: str | None = None
+        if request.persist_optuna:
+            optuna_dir = get_settings().optuna_dir.expanduser()
+            optuna_dir.mkdir(parents=True, exist_ok=True)
+            ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+            study_name = f"{request.strategy_cls.__name__}_{request.symbol}_{ts}"
+            self._optimizer_study_path = optuna_dir / f"{study_name}.db"
+            storage = f"sqlite:///{self._optimizer_study_path}"
+        else:
+            self._optimizer_study_path = None
+        return BayesianOptimizer(
+            space,
+            n_trials=request.n_trials,
+            seed=request.seed,
+            storage=storage,
+            study_name=request.strategy_cls.__name__,
+        )
+
+    def _trial_budget(self, request: OptimizerRunRequest, optimizer: Optimizer) -> int:
+        """How many trials this run will produce in the worst case.
+
+        Grid: the space size (deterministic). Random / Bayesian: the
+        configured n_trials. Used for progress-bar range + ETA.
+        """
+        if request.method is OptimizerMethod.GRID:
+            size = optimizer.space.size()
+            return size if size is not None else request.n_trials
+        return request.n_trials

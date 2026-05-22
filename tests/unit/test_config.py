@@ -104,3 +104,12 @@ def test_get_settings_is_cached() -> None:
 def test_password_does_not_leak_in_repr() -> None:
     db = DatabaseSettings(password=SecretStr("supersecret"))
     assert "supersecret" not in repr(db)
+
+
+def test_optuna_dir_default_is_under_tradeview_home() -> None:
+    """Plan adjustment: per-run Optuna SQLite files live under
+    ``~/.tradeview/optuna/`` so multiple parallel studies are
+    addressable and the dashboard subprocess can find them."""
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.optuna_dir.name == "optuna"
+    assert s.optuna_dir.parent.name == ".tradeview"
