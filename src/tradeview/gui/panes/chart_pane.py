@@ -237,11 +237,20 @@ class ChartPane(QWidget):
         emits the first level) and entry/exit markers anchored to
         ``trade.entry.time / .price`` and ``trade.exit.time / .price``.
         MainWindow drives the levels via ``set_replay_sl_level`` and
-        ``set_replay_tp_level`` as the controller advances.
+        ``set_replay_tp_level`` as the controller advances. The view
+        range stays whatever the caller pins via ``set_replay_view_range``
+        (the chart's auto-scale is disabled for the duration so the
+        forming-bar animation doesn't constantly jitter the X axis).
         """
         if self._trade_replay_active:
             return
         self._trade_replay_active = True
+        # Stop pyqtgraph from auto-rescaling when set_data is called
+        # with a growing set of candles — we want the view pinned to the
+        # trade window so the forming bar grows visibly to the right.
+        self._plot_item.disableAutoRange(axis="xy")
+        # Hide the current-price tag — Trade-Replay-Mode is past tense.
+        self._current_price.hide()
 
         sl_pen = pg.mkPen(QColor(colors.bearish), width=1, style=Qt.PenStyle.DashLine)
         tp_pen = pg.mkPen(QColor(colors.bullish), width=1, style=Qt.PenStyle.DashLine)
@@ -277,6 +286,28 @@ class ChartPane(QWidget):
         self._plot_item.addItem(self._entry_marker, ignoreBounds=True)
         self._plot_item.addItem(self._exit_marker, ignoreBounds=True)
 
+    def set_replay_view_range(
+        self,
+        *,
+        x_min: datetime,
+        x_max: datetime,
+        y_min: float,
+        y_max: float,
+    ) -> None:
+        """Pin the view to the trade window for the duration of replay.
+
+        ``x_min`` / ``x_max`` are datetimes (converted to POSIX seconds to
+        match the candle item's x coordinates); ``y_min`` / ``y_max`` get a
+        small padding so SL/TP lines aren't flush against the borders.
+        """
+        if not self._trade_replay_active:
+            return
+        x0 = x_min.timestamp()
+        x1 = x_max.timestamp()
+        y_pad = max(0.5, (y_max - y_min) * 0.1)
+        self._plot_item.setXRange(x0, x1, padding=0.02)
+        self._plot_item.setYRange(y_min - y_pad, y_max + y_pad, padding=0.0)
+
     def exit_trade_replay_mode(self) -> None:
         """Tear down the Trade-Replay-Mode overlay items."""
         if not self._trade_replay_active:
@@ -289,6 +320,9 @@ class ChartPane(QWidget):
         self._tp_line = None
         self._entry_marker = None
         self._exit_marker = None
+        # Restore Y auto-range; X stays where the user-driven full-replay
+        # view left it.
+        self._plot_item.enableAutoRange(axis="y", enable=True)
 
     def set_replay_sl_level(self, price: float) -> None:
         """Move the SL horizontal line. No-op if not in Trade-Replay-Mode."""
@@ -311,8 +345,13 @@ class ChartPane(QWidget):
         """Render the replay window: all closed higher-TF bars so far,
         plus the (in-progress) forming bar appended at the end.
 
+        Unlike :meth:`set_data`, this does **not** reset the view range —
+        the trade-replay caller pinned it once via
+        :meth:`set_replay_view_range` so the forming bar grows visibly to
+        the right without the view jittering on every tick.
+
         MVP choice per the Phase 5c Part 2 spec: full-replace each tick.
-        For the typical window size (~ a few hundred 1s bars → tens of
+        For the typical window size (≤ a few hundred 1s bars → tens of
         higher-TF bars + 1 forming) this is well under one frame; the
         incremental-update Polish item is deferred until profiling
         actually flags it.
@@ -322,25 +361,23 @@ class ChartPane(QWidget):
             bars.append(forming_bar)
         if not bars:
             return
-        df = pl.DataFrame(
-            {
-                "time": [b.time for b in bars],
-                "open": [b.open for b in bars],
-                "high": [b.high for b in bars],
-                "low": [b.low for b in bars],
-                "close": [b.close for b in bars],
-                "volume": [b.volume if b.volume is not None else 0.0 for b in bars],
-            },
-            schema={
-                "time": pl.Datetime("us", "UTC"),
-                "open": pl.Float64(),
-                "high": pl.Float64(),
-                "low": pl.Float64(),
-                "close": pl.Float64(),
-                "volume": pl.Float64(),
-            },
+        # Build OHLCV arrays in the same shape `set_data` would.
+        x = np.asarray(
+            [b.time.timestamp() for b in bars],
+            dtype=np.float64,
         )
-        self.set_data(df)
+        o = np.asarray([b.open for b in bars], dtype=np.float64)
+        h = np.asarray([b.high for b in bars], dtype=np.float64)
+        low_ = np.asarray([b.low for b in bars], dtype=np.float64)
+        c = np.asarray([b.close for b in bars], dtype=np.float64)
+        v = np.asarray(
+            [b.volume if b.volume is not None else 0.0 for b in bars],
+            dtype=np.float64,
+        )
+        times = [b.time for b in bars]
+        self._candles.set_data(x, o, h, low_, c)
+        self._crosshair.set_data(x, o, h, low_, c, v, times)
+        self._hide_empty_state()
 
     # ─── internals ───────────────────────────────────────────────────
 

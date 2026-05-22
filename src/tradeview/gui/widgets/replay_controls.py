@@ -37,7 +37,7 @@ class ReplayControls(QWidget):
     while in Trade-Replay-Mode, Phase 5c Part 2). MainWindow handles the
     teardown — restoring the full-backtest replay surface."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0915 — one composed widget tree, kept inline for readability
         self,
         controller: ReplayController,
         parent: QWidget | None = None,
@@ -109,17 +109,28 @@ class ReplayControls(QWidget):
 
         # ─── wire controller -> view ────────────────────────────────────
         self._ctrl.loaded.connect(self._on_loaded)
-        self._ctrl.tickChanged.connect(self._on_tick_changed)
+        self._ctrl.tickChanged.connect(self._on_tick_changed_full)
         self._ctrl.playStateChanged.connect(self._on_play_state_changed)
         # Internal guard so we don't echo slider-driven seeks back into
         # the slider while we're already programmatically updating it.
         self._suppress_slider_signal = False
+        # Track which controller's state is shown — `set_trade_replay_*`
+        # toggles this so the full-replay tickChanged doesn't fight the
+        # trade-replay updates for slider/label ownership.
+        self._trade_replay_mode = False
 
     # ─── controller → view ──────────────────────────────────────────────
 
     def _on_loaded(self, total: int) -> None:
         self._slider.setMaximum(max(0, total - 1))
         self._slider.setValue(0)
+
+    def _on_tick_changed_full(self, idx: int) -> None:
+        """Full-replay tickChanged → slider/label, but ignored while
+        Trade-Replay-Mode owns the surface."""
+        if self._trade_replay_mode:
+            return
+        self._on_tick_changed(idx)
 
     def _on_tick_changed(self, idx: int) -> None:
         self._suppress_slider_signal = True
@@ -164,3 +175,20 @@ class ReplayControls(QWidget):
         """Show/hide the Exit Replay button. Called by MainWindow on
         entering/leaving Trade-Replay-Mode."""
         self._exit_replay_btn.setVisible(active)
+        self._trade_replay_mode = active
+        if not active:
+            # Restore the full-replay state into the slider+label.
+            self._on_tick_changed(self._ctrl.current_idx)
+
+    def set_trade_replay_position(self, *, time_str: str, idx: int, total: int) -> None:
+        """While in Trade-Replay-Mode, MainWindow drives this from the
+        ``TradeReplayController``'s ``tickChanged`` so the slider /
+        time label reflect the *trade* replay, not the stale full-
+        replay state."""
+        self._suppress_slider_signal = True
+        try:
+            self._slider.setMaximum(max(0, total - 1))
+            self._slider.setValue(idx)
+        finally:
+            self._suppress_slider_signal = False
+        self._time_label.setText(f"{time_str}  ({idx + 1}/{total})")
