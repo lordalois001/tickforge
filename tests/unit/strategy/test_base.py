@@ -252,6 +252,124 @@ def test_multi_timeframe_declaration() -> None:
     assert list(_Multi.timeframes) == [Timeframe.M1, Timeframe.M5, Timeframe.M15]
 
 
+# ─── Phase 5c: uses_bar_updates + on_bar_update ────────────────────────────
+
+
+def test_uses_bar_updates_defaults_to_false() -> None:
+    """Default keeps every pre-5c strategy on the close-based path
+    with zero engine overhead."""
+    assert _OK.uses_bar_updates is False
+
+
+def test_uses_bar_updates_can_be_set_on_subclass() -> None:
+    class _IntraBar(Strategy):
+        version = "0.1.0"
+        uses_bar_updates = True
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    assert _IntraBar.uses_bar_updates is True
+
+
+def test_on_bar_update_default_is_no_op() -> None:
+    """Strategies that flip `uses_bar_updates=True` but don't override
+    `on_bar_update` get a no-op default — same convention as the other
+    optional lifecycle methods."""
+
+    class _NoOverride(Strategy):
+        version = "0.1.0"
+        uses_bar_updates = True
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    inst = _NoOverride()
+    # Calling the default returns None and must not raise.
+    inst.on_bar_update(ctx=None, forming_bar=None, is_closed=False)  # type: ignore[arg-type]
+    inst.on_bar_update(ctx=None, forming_bar=None, is_closed=True)  # type: ignore[arg-type]
+
+
+def test_on_bar_update_can_be_overridden() -> None:
+    seen: list[tuple[bool, str]] = []
+
+    class _Override(Strategy):
+        version = "0.1.0"
+        uses_bar_updates = True
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+        def on_bar_update(
+            self,
+            ctx: StrategyContext,
+            forming_bar: Bar,
+            is_closed: bool,
+        ) -> None:
+            seen.append((is_closed, "tagged"))
+
+    inst = _Override()
+    inst.on_bar_update(ctx=None, forming_bar=None, is_closed=False)  # type: ignore[arg-type]
+    inst.on_bar_update(ctx=None, forming_bar=None, is_closed=True)  # type: ignore[arg-type]
+    assert seen == [(False, "tagged"), (True, "tagged")]
+
+
+def test_on_bar_update_signature_does_not_require_uses_bar_updates() -> None:
+    """A strategy may declare on_bar_update without flipping the flag.
+    The engine just won't call it, but declaration is still valid —
+    useful for libraries that ship strategies meant to be used both
+    ways depending on user choice."""
+
+    class _Declared(Strategy):
+        version = "0.1.0"
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+        def on_bar_update(
+            self,
+            ctx: StrategyContext,
+            forming_bar: Bar,
+            is_closed: bool,
+        ) -> None:
+            pass
+
+    assert _Declared.uses_bar_updates is False  # default still applies
+
+
+def test_uses_bar_updates_propagates_through_inheritance() -> None:
+    """An intermediate base class that flips uses_bar_updates=True
+    propagates the flag to its concrete subclasses without each one
+    having to repeat the declaration."""
+
+    class _IntraBase(Strategy):
+        version = "0.1.0"
+        uses_bar_updates = True
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    class _Concrete(_IntraBase):
+        pass
+
+    assert _Concrete.uses_bar_updates is True
+
+
+def test_on_bar_update_is_not_abstract() -> None:
+    """Strategies must NOT be forced to implement on_bar_update just
+    to subclass Strategy. The flag is the opt-in; the method has a
+    default. A class that doesn't override either still instantiates."""
+
+    class _NoOpt(Strategy):
+        version = "0.1.0"
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+            pass
+
+    inst = _NoOpt()
+    assert inst is not None
+
+
 # Smoke: import path stable
 def test_strategy_is_importable_from_canonical_location() -> None:
     assert strategy_base_module.Strategy is Strategy

@@ -82,6 +82,19 @@ class Strategy(ABC):
     hidden: ClassVar[bool] = False
     timeframes: ClassVar[Sequence[Timeframe]] = (Timeframe.M1,)
     warmup_bars: ClassVar[int] = 0
+    uses_bar_updates: ClassVar[bool] = False
+    """Phase 5c opt-in: when True, the engine fires `on_bar_update` for
+    this strategy on every 1s bar (with `is_closed=False`) plus one
+    final call at the higher-TF boundary (with `is_closed=True`) right
+    before `on_bar` for the closed bar.
+
+    Default `False` is the close-based path — `on_bar_update` is never
+    called, no engine overhead, every pre-5c strategy keeps its exact
+    behaviour. Set to `True` for breakout-confirmation, trailing-SL
+    adjustments, or other intra-bar reactivity. See CLAUDE.md's
+    Strategy-Lifecycle invariant and docs/strategy-guide.md for the
+    decision matrix and the look-ahead protection rules.
+    """
 
     # ─── subclass validation ────────────────────────────────────────────
 
@@ -222,6 +235,39 @@ class Strategy(ABC):
 
     def on_start(self, ctx: StrategyContext) -> None:  # noqa: B027
         """Called once before the first 1s bar. Default: no-op."""
+
+    def on_bar_update(  # noqa: B027
+        self,
+        ctx: StrategyContext,
+        forming_bar: Bar,
+        is_closed: bool,
+    ) -> None:
+        """Called per 1s bar while a higher-TF bar is still forming
+        (Phase 5c, opt-in via `uses_bar_updates=True`).
+
+        ``forming_bar.open`` is fixed at the bucket's start; ``high``,
+        ``low``, and ``close`` evolve as 1s bars are absorbed. ``close``
+        is always the last *completed* 1s bar's close — never future
+        data. The look-ahead invariant is engine-enforced and
+        property-tested.
+
+        ``is_closed=False`` while the higher-TF bar is still forming;
+        the engine fires one final ``is_closed=True`` call right at the
+        TF boundary, immediately before the matching ``on_bar(closed)``
+        call. Use ``is_closed`` to distinguish "still developing — make
+        a tentative decision" from "this is the close-state, last chance
+        to act before the next bar starts".
+
+        Orders placed here follow the same broker-latency invariant as
+        ``on_bar``: they go to the pending queue and become eligible
+        for matching only on the *next* 1s bar. The engine never lets
+        an intra-bar order match against the 1s bar that triggered the
+        callback.
+
+        Default: no-op. Strategies that don't set ``uses_bar_updates``
+        never see this method invoked, so leaving it un-overridden has
+        zero runtime cost in the close-based path.
+        """
 
     def on_tick(self, ctx: StrategyContext, tick: Tick) -> None:  # noqa: B027
         """Called per raw tick. **Phase 3 backtest never invokes this**;
