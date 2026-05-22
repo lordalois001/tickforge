@@ -78,12 +78,25 @@ alte Resultate. Convention: SemVer.
 
 ```python
 class MyStrategy(Strategy):
+    # Class-level metadata
+    version = "0.1.0"
+    timeframes = (Timeframe.M5,)
+    uses_bar_updates: bool = False   # opt-in (Phase 5c)
+
     def on_start(self, ctx: StrategyContext) -> None:
         """Einmal vor dem ersten Bar/Tick. Initial State setzen."""
         self.entry_price: float | None = None
 
     def on_bar(self, ctx: StrategyContext, bar: Bar, timeframe: str) -> None:
         """Bei jedem abgeschlossenen Bar eines abonnierten Timeframes."""
+
+    def on_bar_update(self, ctx: StrategyContext, forming_bar: Bar, is_closed: bool) -> None:
+        """Bei jedem 1s-Update der aktuellen Bar (nur wenn uses_bar_updates=True).
+
+        forming_bar.open ist fix, forming_bar.high/low/close entwickeln sich live.
+        is_closed=True signalisiert: das ist der letzte Aufruf für diese Bar,
+        gleich kommt on_bar(closed_bar). Default: no-op.
+        """
 
     def on_tick(self, ctx: StrategyContext, tick: Tick) -> None:
         """Optional. Bei jedem 1s-Tick. Nur überschreiben wenn du's brauchst."""
@@ -97,19 +110,108 @@ class MyStrategy(Strategy):
 
 `on_bar` und `on_tick` sind die Hauptarbeit. `on_bar` wird **nur für
 abgeschlossene Bars** aufgerufen — die laufende, sich noch aufbauende Bar
-gibt's via `ctx.current_bar()`.
+gibt's via `ctx.current_bar()`. `on_bar_update` ist der dritte Hook
+zwischen den beiden (Phase 5c, opt-in via `uses_bar_updates = True`).
 
-### Wann on_bar vs on_tick?
+### Wann on_bar vs on_bar_update vs on_tick?
 
 | Anwendungsfall | Verwende |
 |---|---|
 | Klassische Bar-basierte Strategie | `on_bar` |
+| Breakout-Confirmation während der Bar | `on_bar_update` |
+| Trailing-SL-Adjustments mitten in der Bar | `on_bar_update` |
 | Order bei Stop-Level innerhalb der Bar | `on_tick` (oder Limit/Stop-Order, siehe unten) |
 | Scalping mit Tick-Daten | `on_tick` |
 | Reaktion auf Volumen-Spikes | `on_tick` |
 
 **Performance-Hinweis:** `on_tick` wird ~60× häufiger aufgerufen als `on_bar(1m)`.
-Nicht überschreiben wenn nicht nötig.
+`on_bar_update` läuft 60× häufiger als `on_bar(1m)` aber 1× pro 1s-Bar — nicht
+60× pro Tick wenn die Quelle Sub-Sekunden-Ticks liefert. Nicht überschreiben
+wenn nicht nötig.
+
+### Intra-Bar vs Close-Based Strategies
+
+Phase 5c führt `on_bar_update` als optionalen intra-bar Hook ein. Wer ihn
+braucht, opt-in via `uses_bar_updates: ClassVar[bool] = True`. Default
+bleibt close-based — bestehende Strategien aus Phase 2/3/5 sind unverändert.
+
+**Wann close-based (`on_bar` allein) ausreicht:**
+
+* Klassische Signal-Generierung aus geschlossener Bar (SMA-Crossover,
+  RSI-Threshold, Breakout-Confirmation am Bar-Close).
+* Wenn die Strategie nicht reagiert auf Bewegungen INNERHALB der Bar,
+  sondern auf das fertige OHLC-Bild.
+* Wenn du Optimierung mit hohen Trial-Zahlen planst und jede 1s-Iteration
+  Latenz sparen willst.
+
+```python
+# Close-based: signaler nur am Bar-Close
+class SmaCrossoverClose(Strategy):
+    version = "0.1.0"
+    timeframes = (Timeframe.M5,)
+    fast = IntParam(default=10, low=2, high=50, step=1)
+    slow = IntParam(default=30, low=5, high=200, step=1)
+    # uses_bar_updates bleibt Default False -- on_bar_update wird nie aufgerufen
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        fast = ctx.indicator("sma", period=self.fast).value
+        slow = ctx.indicator("sma", period=self.slow).value
+        if fast is None or slow is None:
+            return
+        pos = ctx.position()
+        if fast > slow and pos.qty <= 0:
+            ctx.buy(1)
+        elif fast < slow and pos.qty >= 0:
+            ctx.sell(1)
+```
+
+**Wann intra-bar (`on_bar_update`) sinnvoll ist:**
+
+* Breakout-Confirmation muss FRÜH triggern — sobald ein Range-High
+  innerhalb der Bar gebrochen wird, nicht erst beim Close.
+* Trailing-SL muss sich live mit dem Höhepunkt der Bar bewegen, nicht
+  erst nach Close (Live-Trading-Realismus).
+* Volume-/Volatility-Spike-Reaktionen mitten in der Bar.
+
+```python
+# Intra-bar: triggert sobald Range-High live gebrochen wird
+class BreakoutIntraBar(Strategy):
+    version = "0.1.0"
+    timeframes = (Timeframe.M5,)
+    uses_bar_updates: bool = True   # OPT-IN
+    lookback = IntParam(default=20, low=5, high=100, step=1)
+
+    def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
+        # Beim Close: berechne das neue Range-High für die naechste Bar.
+        # State wird unten von on_bar_update gelesen.
+        highs = ctx.history(Timeframe.M5).tail(self.lookback)["high"]
+        self.range_high = float(highs.max())
+
+    def on_bar_update(self, ctx: StrategyContext, forming_bar: Bar, is_closed: bool) -> None:
+        if not hasattr(self, "range_high"):
+            return
+        pos = ctx.position()
+        # Breakout-Confirmation MITTEN in der Bar -- klassisch waere das
+        # erst beim Close erkennbar, hier triggert es in der Sekunde
+        # in der der High zum ersten Mal ueberschritten wird.
+        if forming_bar.high > self.range_high and pos.qty <= 0:
+            ctx.buy(1)
+            self.range_high = forming_bar.high  # avoid re-trigger
+```
+
+**Look-ahead-Schutz (engine-enforced):** `forming_bar.close` ist der letzte
+abgeschlossene 1s-Tick zur Callback-Zeit, niemals die Zukunft. Du kannst
+also nicht "ein bisschen zu früh" auf einen zukünftigen Wert reagieren —
+die Engine garantiert die Reihenfolge per Property-Test.
+
+**Wann NICHT auf intra-bar umstellen, obwohl es reizvoll klingt:**
+
+* Wenn dein Signal stabil sein soll. `on_bar_update` feuert 60× während
+  einer M1-Bar; ein flüchtiger Spike triggert die Strategie genauso wie
+  ein stabiler Move. Das macht dein Backtest empfindlich auf Tick-Rauschen
+  in einer Weise, die du in der Live-Realität nicht reproduzieren kannst.
+* Bei Optimizer-Sweeps mit 500+ Trials: `on_bar_update` verdoppelt die
+  pro-Bar-Latenz im worst case. Profile vor dem opt-in.
 
 ---
 

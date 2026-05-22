@@ -102,6 +102,40 @@ Dukascopy hat **keine Aggressor-Side** → `buy_volume`/`sell_volume` bleiben in
 - Output via **structlog** (menschen-lesbar im TTY, JSON wenn gepiped/redirected).
 - **Idempotent wo möglich.** Wenn eine Operation nicht idempotent sein kann, explizit `--force` verlangen.
 
+### Strategy-Lifecycle (Phase 5c+)
+
+Pro 1s-Bar führt die Engine eine feste Reihenfolge aus. Verstößt jemand gegen diese Reihenfolge, sind Look-ahead-Bugs oder Trade-Reordering-Bugs garantiert.
+
+```
+für jeden 1s-Bar:
+  1. match_orders(1s_bar, pending) → fills
+  2. für jeden fill: broker.apply_fill(fill); event_log.order_filled(...)
+  3. BarBuilder.push_bar(1s_bar)         # updates forming higher-TF-bars
+  4. für jede TF in strategy.timeframes:
+       if strategy.uses_bar_updates:
+           on_bar_update(forming_bar, is_closed=False)
+  5. bei TF-Boundary (higher-TF-Bar schließt):
+       if strategy.uses_bar_updates:
+           on_bar_update(closed_bar, is_closed=True)
+       on_bar(closed_bar)                # immer, klassischer Pfad
+  6. equity-Snapshot bei 1s_bar.close
+```
+
+**Default-Verhalten ist close-based.** `Strategy.uses_bar_updates: ClassVar[bool] = False` ist Standard — bestehende Strategien aus Phase 2/3/5 funktionieren unverändert, `on_bar_update` wird nie aufgerufen.
+
+**Intra-bar Reaktionen sind opt-in.** Eine Strategy mit `uses_bar_updates = True` bekommt pro 1s-Bar ein `on_bar_update(forming_bar, is_closed=False)`-Callback. Beim Schließen der höheren TF-Bar feuert zusätzlich `on_bar_update(closed_bar, is_closed=True)` *vor* `on_bar(closed_bar)`. Use-cases: Breakout-Confirmation während der Bar, Trailing-SL-Adjustments, Volume-Threshold-Reaktionen.
+
+**Look-ahead-Schutz für forming bars.** `forming_bar.close` ist immer der letzte abgeschlossene 1s-Tick, **niemals die Zukunft**. Property-Test pflichtig: für jede Test-Sequence darf `forming_bar.close` zur Callback-Zeit nicht über `1s_bar.close` der aktuellen Iteration hinausgehen. Wer den Vertrag verletzt, hat die Reihenfolge oben kaputt gemacht.
+
+**`on_tick` bleibt der niedrigste-Latenz-Hook.** Wer Sub-1s-Reaktion braucht, überschreibt `on_tick` direkt. `on_bar_update` ist der Mittelweg zwischen `on_tick` (laut, 60×/s+) und `on_bar` (leise, einmal pro TF-Bar).
+
+### Strategy-Konventionen
+
+- **Construction-Vertrag (Phase 5b)**: `__init__` darf keine required positional args haben — oder die Subklasse muss `from_params(cls, params: dict) -> Strategy` überschreiben. Wird in `Strategy.__init_subclass__` at class-definition time gegen `StrategyContractError` geprüft. Sonst kann der Optimizer die Strategy nicht via `cls.from_params({...})` instanziieren.
+- **`uses_bar_updates: ClassVar[bool]` (Phase 5c)**: Standard `False`. Auf `True` setzen wenn die Strategy intra-bar reagieren muss. Verlangt eine `on_bar_update`-Implementierung; sonst wird der Default-no-op aufgerufen und der Aufwand pro 1s-Bar verschwendet (Logging-Warning beim Lauf-Start).
+- **`version: ClassVar[str]` Pflicht (Phase 3)**: SemVer-Format. Wird in den Cache-Key des Optimizers eingebacken (Phase 5b) — Bump invalidiert alle vorherigen Trial-Cache-Einträge intentional.
+- **`timeframes: ClassVar[tuple[Timeframe, ...]]` Pflicht ab Phase 3**: Engine validiert Indicator-Requests gegen diese Liste. S1 ist verboten (das Matching-Atom, kein Callback-Timeframe).
+
 ### Backtest / Broker
 
 - **Netting only.** Long und Short auf demselben Symbol netten sich aus. Es gibt keine parallelen Long- und Short-Buchungen pro Symbol. Hedging-Accounts sind ein eigenes Konzept, nicht für Phase 2.
