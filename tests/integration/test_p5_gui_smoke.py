@@ -24,6 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from tradeview.backtest.engine import BacktestEngine, BacktestResult
+from tradeview.backtest.event_log import EventLog
 from tradeview.backtest.types import Fill, OrderSide, Trade
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
@@ -243,13 +244,29 @@ def test_optimizer_stop_handler_no_op_when_idle(qapp: QApplication) -> None:
 # ─── Phase 5c Part 2: Trade-Replay signal wiring ─────────────────────────
 
 
-def test_trade_list_play_routes_into_main_window_handler(qapp: QApplication) -> None:
-    """Confirm the ▶-click signal reaches MainWindow's handler.
+def _make_trade(t0: datetime, exit_offset: int = 60) -> Trade:
+    def _fill(side: OrderSide, price: float, time: datetime) -> Fill:
+        return Fill(
+            order_id=1 if side is OrderSide.BUY else 2,
+            time=time,
+            symbol="ES",
+            side=side,
+            qty=1,
+            price=price,
+            commission=0.0,
+            slippage=0.0,
+        )
 
-    Commit 6 wires `TradeListView.tradeReplayRequested` →
-    `MainWindow._on_trade_replay_requested`. We assert the handler
-    receives the clicked Trade so Commit 7's bootstrap drops in cleanly.
-    """
+    return Trade(
+        entry=_fill(OrderSide.BUY, 100.0, t0),
+        exit=_fill(OrderSide.SELL, 105.0, t0 + timedelta(seconds=exit_offset)),
+        qty=1,
+        point_value=50.0,
+    )
+
+
+def test_trade_list_play_routes_into_main_window_handler(qapp: QApplication) -> None:
+    """Confirm the ▶-click signal reaches MainWindow's handler."""
     win = MainWindow()
 
     def _fill(side: OrderSide, price: float, time: datetime) -> Fill:
@@ -276,3 +293,69 @@ def test_trade_list_play_routes_into_main_window_handler(qapp: QApplication) -> 
     # the cellClicked signal would call.
     win.trade_list_view._on_cell_clicked(0, 0)  # type: ignore[attr-defined]
     assert getattr(win, "_last_trade_replay_request", None) is trade
+
+
+# ─── Trade-Replay flow end-to-end (Commit 8) ────────────────────────────
+
+
+def test_trade_replay_enters_and_exits_chart_replay_mode(qapp: QApplication) -> None:
+    """Full flow: load result → click ▶ → chart enters replay mode →
+    Exit Replay button restores normal view."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+
+    win._on_trade_replay_requested(trade)  # type: ignore[attr-defined]
+    assert win.chart_pane.trade_replay_active is True
+    assert not win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
+    assert win.chart_pane.trade_replay_active is False
+    assert win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
+
+
+def test_trade_replay_seeds_initial_sl_tp_from_event_log(qapp: QApplication) -> None:
+    """Modify events in the event log seed the initial SL / TP lines."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+
+    log = EventLog()
+    log.order_sl_tp_updated(
+        _t(40),
+        {"parent_id": trade.entry.order_id, "child_id": 99, "kind": "sl", "old": 95.0, "new": 97.0},
+    )
+    log.order_sl_tp_updated(
+        _t(80),
+        {
+            "parent_id": trade.entry.order_id,
+            "child_id": 100,
+            "kind": "tp",
+            "old": 110.0,
+            "new": 108.0,
+        },
+    )
+
+    old: BacktestResult = win.replay_controller.result  # type: ignore[assignment]
+    new_result = BacktestResult(
+        equity_curve=old.equity_curve,
+        trades=[trade],
+        event_log=log,
+        metrics=old.metrics,
+        final_position=old.final_position,
+        final_cash=old.final_cash,
+        indicator_cache=old.indicator_cache,
+    )
+    win.replay_controller._result = new_result  # type: ignore[attr-defined]
+    win.replay_controller._trades = [trade]  # type: ignore[attr-defined]
+
+    win._on_trade_replay_requested(trade)  # type: ignore[attr-defined]
+    pane = win.chart_pane
+    assert pane._sl_line is not None  # type: ignore[attr-defined]
+    assert pane._tp_line is not None  # type: ignore[attr-defined]
+    # Initial SL/TP = the `old` field of the first matching modify.
+    assert pane._sl_line.value() == 95.0  # type: ignore[attr-defined]
+    assert pane._tp_line.value() == 110.0  # type: ignore[attr-defined]
+    # Histories are stashed for the polish PR that will animate them.
+    assert len(win._trade_replay_sl_history) == 2  # type: ignore[attr-defined]
+    assert len(win._trade_replay_tp_history) == 2  # type: ignore[attr-defined]
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]

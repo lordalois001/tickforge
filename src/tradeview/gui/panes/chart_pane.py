@@ -35,6 +35,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLabel, QStackedLayout, QWidget
 
+from tradeview.backtest.types import OrderSide, Trade
+from tradeview.data.types import Bar
 from tradeview.gui.chart.candlestick_item import CandlestickItem
 from tradeview.gui.chart.crosshair import Crosshair, OHLCRecord, format_ohlc
 from tradeview.gui.chart.datetime_axis import DateTimeAxisItem
@@ -162,6 +164,14 @@ class ChartPane(QWidget):
         layout.addWidget(self._plot_widget)
         self.setLayout(layout)
 
+        # ─── Phase 5c Part 2: Trade-Replay-Mode items (created once,
+        # added/removed from the plot on enter/exit) ─────────────────
+        self._trade_replay_active: bool = False
+        self._sl_line: pg.InfiniteLine | None = None
+        self._tp_line: pg.InfiniteLine | None = None
+        self._entry_marker: pg.ScatterPlotItem | None = None
+        self._exit_marker: pg.ScatterPlotItem | None = None
+
     # ─── public API ──────────────────────────────────────────────────
 
     @property
@@ -213,6 +223,124 @@ class ChartPane(QWidget):
         """Reset both axes to the data range. Bound to the chart's
         context-menu "Auto-Scale" action and to the host's button."""
         self._plot_item.enableAutoRange(axis="xy", enable=True)
+
+    # ─── Trade-Replay Mode (Phase 5c Part 2) ─────────────────────────
+
+    @property
+    def trade_replay_active(self) -> bool:
+        return self._trade_replay_active
+
+    def enter_trade_replay_mode(self, trade: Trade) -> None:
+        """Switch the pane into Trade-Replay-Mode.
+
+        Adds horizontal SL/TP lines (initially hidden until the controller
+        emits the first level) and entry/exit markers anchored to
+        ``trade.entry.time / .price`` and ``trade.exit.time / .price``.
+        MainWindow drives the levels via ``set_replay_sl_level`` and
+        ``set_replay_tp_level`` as the controller advances.
+        """
+        if self._trade_replay_active:
+            return
+        self._trade_replay_active = True
+
+        sl_pen = pg.mkPen(QColor(colors.bearish), width=1, style=Qt.PenStyle.DashLine)
+        tp_pen = pg.mkPen(QColor(colors.bullish), width=1, style=Qt.PenStyle.DashLine)
+        self._sl_line = pg.InfiniteLine(angle=0, pen=sl_pen, movable=False)
+        self._tp_line = pg.InfiniteLine(angle=0, pen=tp_pen, movable=False)
+        self._sl_line.hide()
+        self._tp_line.hide()
+        self._plot_item.addItem(self._sl_line, ignoreBounds=True)
+        self._plot_item.addItem(self._tp_line, ignoreBounds=True)
+
+        entry_color = colors.bullish if trade.entry.side is OrderSide.BUY else colors.bearish
+        entry_x = trade.entry.time.timestamp()
+        exit_x = trade.exit.time.timestamp()
+        # Entry marker: hollow triangle pointing in the entry direction.
+        self._entry_marker = pg.ScatterPlotItem(
+            x=[entry_x],
+            y=[trade.entry.price],
+            symbol="t1" if trade.entry.side is OrderSide.BUY else "t",
+            size=16,
+            pen=pg.mkPen(QColor(entry_color), width=2),
+            brush=pg.mkBrush(QColor(colors.bg_primary)),
+        )
+        # Exit marker: solid X.
+        exit_color = colors.bullish if trade.gross_pnl >= 0 else colors.bearish
+        self._exit_marker = pg.ScatterPlotItem(
+            x=[exit_x],
+            y=[trade.exit.price],
+            symbol="x",
+            size=16,
+            pen=pg.mkPen(QColor(exit_color), width=2),
+            brush=pg.mkBrush(QColor(exit_color)),
+        )
+        self._plot_item.addItem(self._entry_marker, ignoreBounds=True)
+        self._plot_item.addItem(self._exit_marker, ignoreBounds=True)
+
+    def exit_trade_replay_mode(self) -> None:
+        """Tear down the Trade-Replay-Mode overlay items."""
+        if not self._trade_replay_active:
+            return
+        self._trade_replay_active = False
+        for item in (self._sl_line, self._tp_line, self._entry_marker, self._exit_marker):
+            if item is not None:
+                self._plot_item.removeItem(item)
+        self._sl_line = None
+        self._tp_line = None
+        self._entry_marker = None
+        self._exit_marker = None
+
+    def set_replay_sl_level(self, price: float) -> None:
+        """Move the SL horizontal line. No-op if not in Trade-Replay-Mode."""
+        if self._sl_line is None:
+            return
+        self._sl_line.setPos(price)
+        self._sl_line.show()
+
+    def set_replay_tp_level(self, price: float) -> None:
+        if self._tp_line is None:
+            return
+        self._tp_line.setPos(price)
+        self._tp_line.show()
+
+    def set_replay_candles(
+        self,
+        closed_higher_tf_bars: list[Bar],
+        forming_bar: Bar | None,
+    ) -> None:
+        """Render the replay window: all closed higher-TF bars so far,
+        plus the (in-progress) forming bar appended at the end.
+
+        MVP choice per the Phase 5c Part 2 spec: full-replace each tick.
+        For the typical window size (~ a few hundred 1s bars → tens of
+        higher-TF bars + 1 forming) this is well under one frame; the
+        incremental-update Polish item is deferred until profiling
+        actually flags it.
+        """
+        bars: list[Bar] = list(closed_higher_tf_bars)
+        if forming_bar is not None:
+            bars.append(forming_bar)
+        if not bars:
+            return
+        df = pl.DataFrame(
+            {
+                "time": [b.time for b in bars],
+                "open": [b.open for b in bars],
+                "high": [b.high for b in bars],
+                "low": [b.low for b in bars],
+                "close": [b.close for b in bars],
+                "volume": [b.volume if b.volume is not None else 0.0 for b in bars],
+            },
+            schema={
+                "time": pl.Datetime("us", "UTC"),
+                "open": pl.Float64(),
+                "high": pl.Float64(),
+                "low": pl.Float64(),
+                "close": pl.Float64(),
+                "volume": pl.Float64(),
+            },
+        )
+        self.set_data(df)
 
     # ─── internals ───────────────────────────────────────────────────
 

@@ -13,7 +13,7 @@ needs.
 from __future__ import annotations
 
 import qtawesome as qta
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -31,6 +31,11 @@ __all__ = ["ReplayControls"]
 
 class ReplayControls(QWidget):
     """Mounts under the chart pane and drives a :class:`ReplayController`."""
+
+    exitTradeReplayRequested = Signal()  # noqa: N815 — Qt signal convention
+    """Emitted when the user clicks the "Exit Replay" button (only visible
+    while in Trade-Replay-Mode, Phase 5c Part 2). MainWindow handles the
+    teardown — restoring the full-backtest replay surface."""
 
     def __init__(
         self,
@@ -95,6 +100,13 @@ class ReplayControls(QWidget):
         self._time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self._time_label)
 
+        # ─── Exit Replay button (Trade-Replay-Mode only) ────────────────
+        self._exit_replay_btn = QPushButton("Exit Replay", self)
+        self._exit_replay_btn.setToolTip("Return to the full-backtest replay view")
+        self._exit_replay_btn.clicked.connect(self.exitTradeReplayRequested)
+        self._exit_replay_btn.hide()
+        layout.addWidget(self._exit_replay_btn)
+
         # ─── wire controller -> view ────────────────────────────────────
         self._ctrl.loaded.connect(self._on_loaded)
         self._ctrl.tickChanged.connect(self._on_tick_changed)
@@ -145,3 +157,10 @@ class ReplayControls(QWidget):
         if self._suppress_slider_signal:
             return
         self._ctrl.seek(value)
+
+    # ─── Trade-Replay-Mode visibility toggle (Phase 5c Part 2) ───────────
+
+    def set_trade_replay_mode(self, active: bool) -> None:
+        """Show/hide the Exit Replay button. Called by MainWindow on
+        entering/leaving Trade-Replay-Mode."""
+        self._exit_replay_btn.setVisible(active)

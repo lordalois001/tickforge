@@ -14,6 +14,7 @@ import polars as pl
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from tradeview.backtest.types import Fill, OrderSide, Trade
 from tradeview.data.types import BAR_SCHEMA, Timeframe
 from tradeview.gui.panes.chart_pane import DOWNSAMPLE_THRESHOLD, ChartPane
 from tradeview.gui.panes.volume_pane import VolumePane
@@ -115,3 +116,89 @@ def test_volume_pane_x_links_to_chart_pane(qapp: QApplication) -> None:
 def test_chart_pane_handles_various_sizes(qapp: QApplication, n: int) -> None:
     pane = ChartPane()
     pane.set_data(_synthetic_bars(n))
+
+
+# ─── Phase 5c Part 2: Trade-Replay-Mode ───────────────────────────────────
+
+
+def _trade() -> Trade:
+    return Trade(
+        entry=Fill(
+            order_id=1,
+            time=datetime(2024, 2, 1, tzinfo=UTC),
+            symbol="TEST",
+            side=OrderSide.BUY,
+            qty=1,
+            price=100.0,
+            commission=0.0,
+            slippage=0.0,
+        ),
+        exit=Fill(
+            order_id=2,
+            time=datetime(2024, 2, 1, 0, 5, tzinfo=UTC),
+            symbol="TEST",
+            side=OrderSide.SELL,
+            qty=1,
+            price=105.0,
+            commission=0.0,
+            slippage=0.0,
+        ),
+        qty=1,
+        point_value=50.0,
+    )
+
+
+def test_enter_trade_replay_mode_adds_items(qapp: QApplication) -> None:
+    pane = ChartPane()
+    assert pane.trade_replay_active is False
+    pane.enter_trade_replay_mode(_trade())
+    assert pane.trade_replay_active is True
+    # Lines and markers are now on the plot. They start hidden until
+    # set_replay_*_level is called.
+    assert pane._sl_line is not None
+    assert pane._tp_line is not None
+    assert pane._entry_marker is not None
+    assert pane._exit_marker is not None
+    assert pane._sl_line.isVisible() is False
+    assert pane._tp_line.isVisible() is False
+
+
+def test_set_replay_sl_tp_levels(qapp: QApplication) -> None:
+    pane = ChartPane()
+    pane.enter_trade_replay_mode(_trade())
+    pane.set_replay_sl_level(95.0)
+    pane.set_replay_tp_level(108.0)
+    assert pane._sl_line is not None
+    assert pane._tp_line is not None
+    assert pane._sl_line.value() == 95.0
+    assert pane._tp_line.value() == 108.0
+    assert pane._sl_line.isVisible() is True
+    assert pane._tp_line.isVisible() is True
+
+
+def test_exit_trade_replay_mode_removes_items(qapp: QApplication) -> None:
+    pane = ChartPane()
+    pane.enter_trade_replay_mode(_trade())
+    pane.exit_trade_replay_mode()
+    assert pane.trade_replay_active is False
+    assert pane._sl_line is None
+    assert pane._tp_line is None
+    assert pane._entry_marker is None
+    assert pane._exit_marker is None
+
+
+def test_set_replay_levels_is_noop_when_not_in_replay_mode(qapp: QApplication) -> None:
+    """Outside of replay mode the setters silently do nothing."""
+    pane = ChartPane()
+    pane.set_replay_sl_level(95.0)
+    pane.set_replay_tp_level(108.0)
+    assert pane._sl_line is None
+    assert pane._tp_line is None
+
+
+def test_enter_trade_replay_mode_is_idempotent(qapp: QApplication) -> None:
+    pane = ChartPane()
+    pane.enter_trade_replay_mode(_trade())
+    first_sl = pane._sl_line
+    pane.enter_trade_replay_mode(_trade())  # double-call
+    assert pane._sl_line is first_sl  # not recreated
