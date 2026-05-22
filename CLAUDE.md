@@ -180,6 +180,24 @@ Faustregeln:
 
 Diese Regel existiert weil "der Test ist grün und das Feature funktioniert technisch" ein bekannter Selbstbetrug ist — der User braucht **gerenderte Pixels**, nicht passing assertions. Beim Phase-5c-Part-2-Polish wurde das genau einmal verfehlt (degenerierte synthetic OHLC + zu kleine Chart-Pane in headless render → vier Screenshots die wie "kein Feature" aussahen, obwohl die Tests grün waren). Diese Regel verhindert Wiederholung.
 
+### CI-Status
+
+GitHub Actions CI ist auf dem Free-Tier-Limit. Solange wir nicht zahlen, schlägt die CI mit Billing-Hard-Stop fehl (Job rejected, leere Steps-Liste, 2 s duration). Das ist nicht code-related.
+
+**Lokales CI als Ersatz (Pflicht vor jedem Push):**
+
+- Pre-commit-Hooks (automatisch bei `git commit`) decken ruff + mypy.
+- `uv run pytest -m "not slow"` muss manuell vor `git push` grün sein.
+
+**PR-Merge-Regel angepasst:** rote GitHub-CI ist akzeptabel WENN die Annotation eindeutig auf Billing zurückgeht. Echte Code-Failures (Steps liefen aber rote Asserts) sind weiterhin blocking.
+
+**Billing-Indicator:**
+
+- Duration < 5 s + leere Steps-Liste + `runner_id = 0` → Billing-Stop, NICHT Code-Bug.
+- Annotation: `"The job was not started because recent account payments have failed..."`.
+
+**Reaktivierung:** Spending-Limit erhöhen (~$5 / Monat reicht) oder bis 1. des nächsten Monats warten (Cycle-Reset).
+
 ## Code-Conventions
 
 ### Python
