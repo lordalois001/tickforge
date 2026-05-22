@@ -166,6 +166,12 @@ class MainWindow(QMainWindow):
         central_layout.addWidget(self.top_bar)
 
         self.chart_pane = ChartPane()
+        # Chart-pane must never compress below 400 px — at smaller sizes
+        # candles render as 1-px lines on tight Y ranges and become
+        # visually useless. The user should drag the splitter handle
+        # to make the chart smaller intentionally, not have it crushed
+        # by other widgets' sizeHints.
+        self.chart_pane.setMinimumHeight(400)
         self.volume_pane = VolumePane(link_view=self.chart_pane.view_box)
         self.equity_pane = EquityCurvePane(link_view=self.chart_pane.view_box)
         self.oscillator_pane = OscillatorPane(link_view=self.chart_pane.view_box)
@@ -209,11 +215,16 @@ class MainWindow(QMainWindow):
         sidebar_splitter.setStretchFactor(1, 1)
 
         # Bottom tabs sit under the chart-stack via an outer vertical
-        # splitter. ~80/20 default; user can drag the handle. The
-        # replay-controls strip lives between the two — hidden until
-        # a backtest finishes, then mounted in-place without disturbing
-        # the splitter sizes.
+        # splitter. 70/30 default — gives the chart the room it needs
+        # for candle visibility while still leaving the bottom-tab
+        # area usable. The bottom-tabs' own widgets have large natural
+        # sizeHints (OptimizerTab in particular); without an explicit
+        # maximumHeight they dominate the splitter and crush the
+        # chart-stack. Cap the bottom-tabs at a fixed maximum so the
+        # 70/30 ratio actually holds at every window size, and the
+        # user can resize freely via the splitter handle.
         self.bottom_tabs = BottomTabs()
+        self.bottom_tabs.setMaximumHeight(400)
         chart_and_controls = QWidget(self)
         cc_layout = QVBoxLayout(chart_and_controls)
         cc_layout.setContentsMargins(0, 0, 0, 0)
@@ -224,9 +235,9 @@ class MainWindow(QMainWindow):
         outer_splitter = QSplitter(Qt.Orientation.Vertical)
         outer_splitter.addWidget(chart_and_controls)
         outer_splitter.addWidget(self.bottom_tabs)
-        outer_splitter.setSizes([800, 200])
-        outer_splitter.setStretchFactor(0, 4)
-        outer_splitter.setStretchFactor(1, 1)
+        outer_splitter.setSizes([700, 300])
+        outer_splitter.setStretchFactor(0, 7)
+        outer_splitter.setStretchFactor(1, 3)
         central_layout.addWidget(outer_splitter)
         self.setCentralWidget(central)
         self._sidebar_splitter = sidebar_splitter
@@ -918,6 +929,14 @@ class MainWindow(QMainWindow):
         outer_state = s.value("MainWindow/outer_splitter")
         if outer_state is not None:
             self._outer_splitter.restoreState(outer_state)
+            # Defensive: a prior interactive session may have left the
+            # chart-stack collapsed to a tiny height (e.g. < 300 px). If
+            # we restored that, override back to the 70/30 default so
+            # the chart pane isn't crushed on startup.
+            sizes = self._outer_splitter.sizes()
+            if len(sizes) >= 2 and sizes[0] < 300:
+                total = sum(sizes) or 1000
+                self._outer_splitter.setSizes([int(total * 0.7), int(total * 0.3)])
 
     def _save_geometry(self) -> None:
         s = self._settings()
