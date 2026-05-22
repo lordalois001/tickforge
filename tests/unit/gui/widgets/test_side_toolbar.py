@@ -89,12 +89,13 @@ def test_active_state_property_reflects_selection(qapp: QApplication) -> None:
     assert bar.entries["indicators"].button.property("active") == "false"
 
 
-def test_stub_handler_pops_messagebox_with_phase_name(
+def test_stub_handler_pops_entry_stub_message(
     qapp: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The default stub handler shows a QMessageBox naming the planned
-    phase. We monkey-patch `QMessageBox.information` so the test
-    doesn't actually show a dialog."""
+    """The default stub handler shows a QMessageBox containing the
+    entry's ``stub_message`` verbatim. We monkey-patch
+    `QMessageBox.information` so the test doesn't actually show a
+    dialog."""
     calls: list[tuple[str, str]] = []
 
     def _fake_info(parent: object, title: str, text: str) -> int:
@@ -105,4 +106,41 @@ def test_stub_handler_pops_messagebox_with_phase_name(
     bar = SideToolbar()
     handler = bar.stub_handler()
     handler("strategies")
-    assert calls and "Phase" in calls[0][1]
+    assert calls
+    title, text = calls[0]
+    assert title == "Strategy Library"
+    # The message must be exactly the entry's stub_message — that's the
+    # one place the human-readable text lives. Lock the value here so a
+    # silent rewording shows up in review.
+    assert text == bar.entries["strategies"].stub_message
+
+
+def test_entry_stub_messages_dont_carry_stale_phase_labels(qapp: QApplication) -> None:
+    """Regression guard for the post-Phase-5c label drift: the side
+    rail used to advertise its entries as "coming in Phase 5" (or 5b)
+    even after those phases shipped — Strategy-Tester landed as a
+    bottom-tab, Optimizer landed as a bottom-tab, so the side panels
+    were never built. The stub messages now point users at the
+    bottom-tab equivalents and only mention a future phase for
+    features that genuinely haven't shipped yet (Configurations
+    templates → 5e, Regime Detectors → 5e, side panels → 8)."""
+    bar = SideToolbar()
+    msgs = {entry_id: entry.stub_message for entry_id, entry in bar.entries.items()}
+    assert "Strategy Tester bottom-tab" in msgs["strategies"]
+    assert "Phase 8" in msgs["strategies"]
+    assert "Strategy code" in msgs["indicators"]
+    assert "Phase 8" in msgs["indicators"]
+    assert "Optimizer bottom-tab" in msgs["configurations"]
+    assert "Phase 5e" in msgs["configurations"]
+    assert "Phase 5e" in msgs["regime_detectors"]
+    # No entry should still claim Phase 5 / 5a / 5b / 5c / 5d
+    # (everything ≤ 5c is already shipped or renumbered).
+    for entry_id, msg in msgs.items():
+        for stale in (
+            "Phase 5.",  # bare "Phase 5" followed by sentence end
+            "Phase 5,",
+            "Phase 5b",
+            "Phase 5c",
+            "Phase 5d",
+        ):
+            assert stale not in msg, f"entry {entry_id!r} carries stale label: {stale!r}"
