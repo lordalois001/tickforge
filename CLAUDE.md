@@ -138,6 +138,26 @@ für jeden 1s-Bar:
 - **`uses_bar_updates: ClassVar[bool]` (Phase 5c)**: Standard `False`. Auf `True` setzen wenn die Strategy intra-bar reagieren muss. Verlangt eine `on_bar_update`-Implementierung; sonst wird der Default-no-op aufgerufen und der Aufwand pro 1s-Bar verschwendet (Logging-Warning beim Lauf-Start).
 - **`version: ClassVar[str]` Pflicht (Phase 3)**: SemVer-Format. Wird in den Cache-Key des Optimizers eingebacken (Phase 5b) — Bump invalidiert alle vorherigen Trial-Cache-Einträge intentional.
 - **`timeframes: ClassVar[tuple[Timeframe, ...]]` Pflicht ab Phase 3**: Engine validiert Indicator-Requests gegen diese Liste. S1 ist verboten (das Matching-Atom, kein Callback-Timeframe).
+- **ML-Strategien und ML-Detektoren** laufen ihre `FeaturePipeline.transform_online` pro 1s-Tick. Inkrementelle Feature-Berechnung ist Pflicht; "rebuild DataFrame from scratch"-Patterns sind in `transform_online` verboten. `transform_batch` ist davon ausgenommen — Training kann den ganzen DataFrame anfassen.
+
+### Sekunden-Granularität als Pflicht
+
+TradeView's gesamte Backtest-, Live- und ML-Architektur basiert auf 1s-Atomen. Höhere Timeframes (M1/M5/M15) sind Aggregationen, nicht Atome.
+
+Die 1-Sekunden-Bar (`Timeframe.S1`) ist die einzige persistierte Bar-Granularität in `bars_1s` und das Atom für jede Strategy-Iteration. Höhere Timeframes existieren ausschließlich als On-the-fly-Aggregation aus 1s-Bars — niemals als separat-persistierte Tabellen, niemals als Datenquelle in `BarRepository.get_bars` für sich genommen.
+
+Begründung: Backtest-Genauigkeit erfordert dass die Engine auf 1s iteriert und höhere TFs live via `BarBuilder` aufbaut. Bei volatilen Spikes (NFP, FOMC) können SL und TP in derselben M5-Bar liegen — nur auf 1s sieht man welcher zuerst getroffen wurde. Live-Treue: was im Backtest passiert muss sich auf 1s reproduzieren lassen wenn live. Wenn Chart-Code andere Aggregations-Logik benutzt als die Engine, sehen User und Engine unterschiedliche Bars → vertrauenslos.
+
+Folgerungen:
+
+- **DB-Schema**: keine `bars_1m` / `bars_5m` / `bars_15m` Tabellen. Continuous-Aggregates dürfen optional als Read-Cache existieren, sind aber niemals der Source-of-Truth.
+- **`BarRepository.get_bars`**: für `tf > S1` immer `time_bucket` über `bars_1s`. CAGGs werden vom Read-Path nicht referenziert (siehe PR #28).
+- **`BarBuilder.push_bar` / `push_tick`**: einziger Aggregations-Pfad in Python für Live + Backtest. SQL-`time_bucket` und Python-`BarBuilder` MÜSSEN byte-identische Resultate liefern (Property-Test pflichtig).
+- **Engine-Iterations-Atom**: `BacktestEngine.run_with_bars` konsumiert ausschließlich `Bar(timeframe=Timeframe.S1)`. Strategy-Callbacks `on_bar` / `on_bar_update` fire auf höhere TFs nur via in-Memory `BarBuilder`-Aggregation pro Iteration.
+- **Strategy `on_bar_update(forming_bar, is_closed=False)`** feuert pro 1s wenn `uses_bar_updates=True` (siehe Phase 5c).
+- **RegimeDetector** MUSS jede 1s neu klassifizieren — nicht "einmal pro M5-Bar". `classify()` bekommt 1s-Bar-Updates und re-computed das Regime sekundengenau. Regime-Wechsel können intra-bar passieren — ein Detector der nur M5-end-of-bar checkt verpasst das.
+- **ML-FeaturePipeline `transform_online`** MUSS pro 1s-Tick laufen. Features die auf rolling-Windows basieren brauchen inkrementelle Implementation, keine "DataFrame komplett neu berechnen"-Patterns in `transform_online` (`transform_batch` ist davon ausgenommen für Training).
+- **Chart-Layer ist davon explizit AUSGENOMMEN.** Charting zeigt M1/M5/M15 weil 1s visuell unbrauchbar wäre. Der Chart ist View, nicht Computation.
 
 ### Backtest / Broker
 
