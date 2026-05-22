@@ -239,3 +239,104 @@ def test_ranges_changed_signal_fires_on_edit(qapp: QApplication) -> None:
     editor.rangesChanged.connect(lambda: fired.append(None))
     editor._rows["fast"]._int_low.setValue(15)
     assert len(fired) >= 1
+
+
+# ─── polish: variable/fixed visual swap ─────────────────────────────────────
+
+
+def test_unchecking_variable_swaps_to_fixed_display(qapp: QApplication) -> None:
+    """A pinned row hides the range inputs and shows ``= <default>``.
+
+    The user shouldn't see greyed-out spinboxes — there's nothing
+    meaningful to edit for a fixed param, so the row becomes a clean
+    read-only line.
+    """
+    editor = RangeEditor()
+    editor.set_strategy(_AllThreeParams)
+    row = editor._rows["fast"]
+    # Start: variable → stack page 0 (range inputs visible).
+    assert row._stack.currentIndex() == 0
+    assert row._badge.text() == "VARIABLE"
+
+    row._variable_cb.setChecked(False)
+    assert row._stack.currentIndex() == 1
+    assert row._badge.text() == "FIXED"
+    assert row._fixed_label.text() == f"= {row.descriptor.default}"
+
+
+# ─── polish: step validation ────────────────────────────────────────────────
+
+
+def test_is_valid_reports_true_for_positive_steps(qapp: QApplication) -> None:
+    editor = RangeEditor()
+    editor.set_strategy(_AllThreeParams)
+    assert editor.is_valid()
+    assert editor.first_invalid_param_name() is None
+
+
+def test_is_valid_reports_false_when_float_step_is_zero(qapp: QApplication) -> None:
+    """The bug-class this fix guards against: a variable FloatParam
+    with step 0.0 (German-locale ``"0,00001"`` parsing failure) must
+    be flagged by the editor before Run is clicked, not after."""
+    editor = RangeEditor()
+    editor.set_strategy(_AllThreeParams)
+    row = editor._rows["slope"]
+    # Force the step to a non-positive value via the QDoubleSpinBox's
+    # public setRange + setValue API. Real Qt would normally clamp to
+    # the spinbox's min (1e-9 here), but the validator-style check
+    # is what we're verifying, so we explicitly bypass that clamp
+    # by widening the range first.
+    row._float_step.setMinimum(0.0)
+    row._float_step.setValue(0.0)
+    assert not editor.is_valid()
+    assert editor.first_invalid_param_name() == "slope"
+
+
+def test_fixed_row_with_zero_step_does_not_fail_validity(qapp: QApplication) -> None:
+    """A pinned (Fixed) row never contributes to validity — we don't
+    use its step at all, so a stale zero in the disabled spinbox is
+    fine."""
+    editor = RangeEditor()
+    editor.set_strategy(_AllThreeParams)
+    row = editor._rows["slope"]
+    row._float_step.setMinimum(0.0)
+    row._float_step.setValue(0.0)
+    assert not editor.is_valid()
+    row._variable_cb.setChecked(False)
+    assert editor.is_valid()
+
+
+def test_validity_changed_signal_fires_on_flip(qapp: QApplication) -> None:
+    editor = RangeEditor()
+    editor.set_strategy(_AllThreeParams)
+    fired: list[bool] = []
+    editor.validityChanged.connect(fired.append)
+    row = editor._rows["slope"]
+    row._float_step.setMinimum(0.0)
+    row._float_step.setValue(0.0)
+    assert fired and fired[-1] is False
+    row._float_step.setValue(0.05)
+    assert fired[-1] is True
+
+
+# ─── polish: sensible defaults ──────────────────────────────────────────────
+
+
+def test_float_default_step_is_at_least_twenty_grid_points(qapp: QApplication) -> None:
+    """A FloatParam whose descriptor declares a tiny step gets a
+    coarser default in the editor: ``(high - low) / 20`` floored at
+    the descriptor's step. Otherwise a Grid sweep would explode into
+    millions of points by default."""
+
+    class _CoarseStrategy(Strategy):
+        version = "0.1.0"
+        threshold = FloatParam(default=0.5, low=0.0, high=1.0, step=1e-6)
+
+        def on_bar(self, ctx: StrategyContext, bar: Any) -> None:  # pragma: no cover
+            pass
+
+    editor = RangeEditor()
+    editor.set_strategy(_CoarseStrategy)
+    row = editor._rows["threshold"]
+    # (1.0 - 0.0) / 20 == 0.05, descriptor step 1e-6 → max is 0.05.
+    assert row._float_step.value() == pytest.approx(0.05)

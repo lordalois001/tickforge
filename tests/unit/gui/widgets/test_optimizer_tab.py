@@ -299,3 +299,32 @@ def test_heatmap_unavailable_when_three_variables(qapp: QApplication) -> None:
     tab.add_trial(_trial(0, x=5, y=10, value=1.0))
     # Hint page visible (index 1).
     assert tab._heatmap._stack.currentIndex() == 1
+
+
+# ─── run-button step-validation gate ───────────────────────────────────────
+
+
+def test_run_button_disabled_when_variable_step_is_zero(qapp: QApplication) -> None:
+    """The optimizer-tab must gate Run on the RangeEditor's validity
+    so the user doesn't even reach the ``Invalid range: step must be
+    > 0`` error path. Tooltip names the offending param."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    assert tab._run_btn.isEnabled()
+    threshold_row = tab._range_editor._rows["threshold"]
+    threshold_row._float_step.setMinimum(0.0)
+    threshold_row._float_step.setValue(0.0)
+    assert not tab._run_btn.isEnabled()
+    assert "threshold" in tab._run_btn.toolTip()
+
+
+def test_run_button_re_enables_when_step_restored(qapp: QApplication) -> None:
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    threshold_row = tab._range_editor._rows["threshold"]
+    threshold_row._float_step.setMinimum(0.0)
+    threshold_row._float_step.setValue(0.0)
+    assert not tab._run_btn.isEnabled()
+    threshold_row._float_step.setValue(0.05)
+    assert tab._run_btn.isEnabled()
+    assert tab._run_btn.toolTip() == ""
