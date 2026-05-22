@@ -14,13 +14,99 @@ Sessionwechsel, Internet-Ausfälle, und Pausen.
 
 ## 🎯 Aktueller Fokus
 
-**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + 5 ✅ + Validation-Sweep ✅ + **5b-Backend ✅ (gemergt als PR #20)** — Optimizer-Backend live auf main: ABC + Grid/Random/Bayesian + sequenzieller `OptimizerRunner` + paralleler `PoolOptimizerRunner` (ProcessPoolExecutor) + Cache-Layer + Resume-Mechanik mit Strategy-Version-/Engine-Version-Guards + `StrategyContractError`-Class-Definition-Time-Check. Memory-validiert: 0.8 MB Parent-RSS-Growth bei 50 Trials × 4 Workers, 11 MB RSS-Growth über 100 sequenzielle Trials. ~80 neue Tests.
-**Branch:** main (P5b-Backend gemergt, kein offener Feature-Branch). Strategy-Template (`strategies/_template.py`) ist via PR #19 schon auf Phase-3-Vertrag gehoben — Follow-up von Phase 5 erledigt.
-**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen. R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec (Forward-Step + Seek decken die UX). Twin-Y für gemischte Sub-Indikator-Scales (RSI vs MACD) bleibt Phase-8-Design-Item. Fünf Observations aus dem Validation-Sweep für Phase 5b im Report `tests/integration/p5_validation_report.md` §5. **Phase 5b GUI** ist der nächste Schritt: Optimizer-Tab im BottomTabs + Cache-Hit-Replay-Info-Box.
+**Phase:** Phase 0 ✅ + 1a ✅ + 1b ✅ + 1e ✅ + 2 ✅ + 3 ✅ + 4 ✅ + 4-UI ✅ + 5 ✅ + Validation-Sweep ✅ + 5b-Backend ✅ (PR #20) + 5b-Frontend ✅ (PR #22) + 5c-Docs ✅ (PR #23) + **5c-Part1 ✅ — auf `feature/p5c-intra-bar-reactions`, PR offen, wartet auf Merge-Go** (4 Commits, 807 Unit-Tests grün, Verdict "verifiziert clean").
+
+**Phase-Renumbering (in PR #23 dokumentiert)**: Phase 5c (NEU) = Intra-Bar + Live-Style Trade-Replay. Alle nachfolgenden Phasen um eine Position weitergeschoben: 5d = Walk-Forward + Monte Carlo (war 5c), 5e = Regime Detection + Configurations (war 5d), 5f = ML-Core (war 5e), 5g = ML-Integration (war 5f). Phasen 6+ unverändert.
+
+**Branch:** `feature/p5c-intra-bar-reactions` (P5c Part 1, PR offen). Strategy-Template (`strategies/_template.py`) ist via PR #19 schon auf Phase-3-Vertrag gehoben — Follow-up von Phase 5 erledigt.
+
+**Open follow-ups:** GitHub Issues #6 (ORDER_PLACED Event), #7 (fill-time-spread Doku) bleiben offen — Issue #6 wird in **Phase 5c Part 2 Commit 5** mit-bearbeitet (EventLog kriegt `ORDER_SL_TP_UPDATED`-Event und der Broker lernt Bracket-SL/TP-Modify). R-Multiple im Trade-Tooltip braucht SL-Info im Trade-Record (Phase 8). Backwards-Step im Replay nicht implementiert per Spec. Twin-Y für gemischte Sub-Indikator-Scales bleibt Phase-8-Design-Item. **Real-Data-Validation für 5c Part 1 (`tests/integration/validation/p5c_intra_bar_breakout.py`) ist pending** — die DB hier hat NQ_100 nicht ingested. Synthetic CI-smoke deckt die qualitative Erwartung ab (`tests/unit/backtest/test_intra_bar_breakout.py` — intra triggert 50s früher auf plateau-then-breakout ramp). Lokaler Run optional nach `tradeview ingest dukascopy --symbol NQ_100 ...`.
 
 ---
 
 ## ✅ Heute / diese Session erledigt
+
+### Phase 5c Part 1 — Intra-Bar Strategy Reactions ✅ (PR offen auf `feature/p5c-intra-bar-reactions`)
+
+**Status:** 4 Commits ahead of main, 807 unit-tests grün, mypy --strict + ruff clean. **PR offen, wartet auf User-Merge-Go (eventuell erst nächste Session).**
+
+**Was implementiert wurde (in Reihenfolge):**
+
+1. **`cedbd30`** — `Strategy.uses_bar_updates: ClassVar[bool] = False` + `on_bar_update(ctx, forming_bar, is_closed)` Default no-op (`src/tradeview/strategy/base.py`). 7 unit tests in `tests/unit/strategy/test_base.py`: default False, can be set True, default no-op callable with None args, override fires with is_closed flag, declaring on_bar_update without flag stays False, intermediate base classes propagate flag to subclasses, on_bar_update is NOT abstract.
+
+2. **`8f381b1`** — Engine-Loop intra-bar wiring (`src/tradeview/backtest/engine.py:202-340` ungefähr). Per 1s-Bar Sequenz:
+   - match orders + apply_fills (unverändert)
+   - push_bar durch BarBuilder (unverändert)
+   - für jede closed higher-TF-Bar: record + indicator_cache + event_log + (wenn `uses_bar_updates`) `on_bar_update(closed, is_closed=True)` → `on_bar(closed)`
+   - **NEU:** für jede TF in `strategy.timeframes`: (wenn `uses_bar_updates` AND `on_start_fired` AND `builder.current()` is not None): `on_bar_update(current_bar, is_closed=False)`. Clock auf `s1.time + 1s` gesetzt.
+   - equity-snapshot (unverändert)
+
+   **Order an TF-Boundary**: `on_bar_update(closed, True)` → `on_bar(closed)` → `on_bar_update(new_forming, False)`. Diese Order ist in CLAUDE.md "Strategy-Lifecycle (Phase 5c+)" gepinnt und in 7 Engine-Tests in `tests/unit/backtest/test_engine_intra_bar.py` verifiziert.
+
+3. **`3270d42`** — Look-ahead Hypothesis property test (`tests/unit/backtest/test_intra_bar_lookahead.py`). 50 generierte 1s OHLC-Sequenzen (cumulative delta walks, size 2..200, prices ≥ 0.01). Invariant: `forming_bar.close` zur Callback-Zeit ≤ running max von `1s_bar.close` bis und mit Trigger-Bar. Deterministic via hypothesis seeded RNG.
+
+4. **`fa08a89`** — Validation: real-data script + synthetic CI-smoke.
+   - `tests/integration/validation/p5c_intra_bar_breakout.py`: `BreakoutClose` vs `BreakoutIntra` auf 30 Tagen NQ_100 M5 aus TimescaleDB. **Pending lokal-run** (DB hier hat NQ_100 nicht ingested; CI auch nicht).
+   - `tests/unit/backtest/test_intra_bar_breakout.py`: synthetic plateau-then-breakout ramp (21 Minuten flat at 100.0, dann sharp jump to 110.0 10s in den nächsten M1). Asserts intra-bar `entry.time` strikt früher als close-based. **Quirk gefunden:** M5 = 300s, nicht 60s — Test-Fixture hatte 60-Bar-Bucket-Math; gefixt mit `_M1BreakoutClose`/`_M1BreakoutIntra`-Subclasses die Timeframe.M1 überschreiben (Logik bit-identisch).
+
+**Memory + Performance:** keine separate Validation nötig — Engine-Overhead ist eine zusätzliche Map-Lookup + Method-Call pro 1s-Bar pro TF, vernachlässigbar gegenüber dem bestehenden Match/Push/Indikator-Workload. `uses_bar_updates=False` (Default) ist byte-identisch zum Pre-5c-Pfad (test_default_close_based_run_is_byte_identical_to_pre_5c_path guard).
+
+**Lessons-Learned (NEU):**
+- **Engine-Loop-Order**: `on_bar_update(closed, True)` MUSS vor `on_bar(closed)` feuern, und beide MÜSSEN vor `on_bar_update(new_forming, False)` kommen. Trailing-SL-Logik braucht "close-Reaktion vor next-bar-Forming". Anders herum würde die Strategy den next-Bar-Forming-State sehen bevor sie den close abschließen kann.
+- **`builder.current()`-Edge-Case**: returns `None` wenn `_state is None` (erste 1s-Bar, bevor irgendein Bucket existiert). Engine-Loop muss das silent skippen, nicht crashen.
+- **M5 = 300 Sekunden, nicht 60**: Test-Fixtures die "1 Bucket = 60 1s-Bars" annehmen sind für M5 falsch; für M1 korrekt. Bei Fixture-Bau immer `tf.seconds` checken, nicht hard-coden.
+- **Trade-Field-Names**: `Trade.entry.time` und `Trade.exit.time`, NICHT `Trade.entry_time` / `Trade.exit_time` (das `Fill`-Objekt ist nested). Validation-Script hatte das ursprünglich falsch, jetzt gefixt.
+- **Broker-Latency-Invariant gilt auch für `on_bar_update`-Orders**: ctx.now bei intra-bar callback = `s1.time + 1s`, order.time = ctx.now, eligibility `order.time ≤ s1_bar.time` → matcht erst im NÄCHSTEN s1-Bar. In `test_orders_placed_in_on_bar_update_only_fill_on_next_1s_bar` verifiziert.
+
+**Architektur-Entscheidungen für Phase 5c Part 2 (schon getroffen, dokumentiert für Session-Reset):**
+
+Die folgenden 3 Entscheidungen sind vom User vor Part-1-Start bestätigt und gelten für Part-2-Implementation:
+
+1. **Option A — vollständige Modify-Order-Semantik**: `ctx.modify_sl(order_id, new_sl)` + `ctx.modify_tp(order_id, new_tp)` ändern das pending Bracket-Child im Broker, EventLog kriegt einen neuen `ORDER_SL_TP_UPDATED`-Event. NICHT nur visual-only. Begründung: Phase 6 (Live) braucht das sowieso, Strategy-API soll Backtest+Live identisch sein. ~150 LOC Broker-Refactor.
+
+2. **Modify-Konflikt-Resolution analog Phase-2 conservative**: Wenn in derselben 1s-Bar alter SL UND neuer SL triggern könnten (z.B. Trailing hochgesetzt aber Preis fällt unter alten SL), wird der **schlechtere Fill** genommen. Look-ahead-Schutz pflichtig — Property-Test dafür wie schon für intra-bar in Commit 3.
+
+3. **TradeReplayController als separate Klasse** (NICHT Subclass von `ReplayController`). Eigene State-Machine: 1s-bar-fenster von `trade.entry_time` bis `trade.exit_time + buffer`, `current_idx`, `speed`, `forming_higher_tf_bar`, `sl_history`, `tp_history`. Emits `tickChanged(idx)`, `formingBarChanged(Bar)`, `slLevelChanged(price, time)`, `tpLevelChanged(price, time)`. Gemeinsames Interface mit `ReplayController` über Signals.
+
+**Sequenz Part 1 → Part 2 bestätigt**: Part-2-Code braucht Part-1-Foundation (Trailing-SL geht nur via `on_bar_update`). Part-1-PR mergen vor Part-2-Branch.
+
+**Phase 5c Part 2 Scope (Commits 5-8, noch NICHT gestartet — wartet auf Part-1-Merge):**
+
+- **Commit 5**: `EventLog.ORDER_SL_TP_UPDATED` + `EventLog.order_sl_tp_updated(time, data)` convenience method + `ctx.modify_sl(order_id, new_sl)` + `ctx.modify_tp(order_id, new_tp)` + `SimulatedBroker.modify_bracket_child(order_id, new_sl=, new_tp=)` mit conservative-Conflict-Resolution. Verwandt mit Issues #6/#7. Modify-Konflikt-Property-Test pflichtig.
+- **Commit 6**: `TradeListView` (`src/tradeview/gui/widgets/trade_list.py`) bekommt Play-Icon-Spalte mit qtawesome `mdi.play`. Klick → emit `tradeReplayRequested(Trade)`-Signal. MainWindow listens.
+- **Commit 7**: `TradeReplayController` (`src/tradeview/gui/replay/trade_replay_controller.py` — neue Datei). State-Machine wie oben beschrieben.
+- **Commit 8**: MainWindow-Wiring (`_on_trade_replay_requested(trade)`), `ChartPane` Trade-Replay-Mode (versteckt Strategy-Indicator-Lines, zeigt SL/TP-Horizontal-Lines + Entry/Exit-Marker), `CandlestickItem` incremental-update (oder full-replace bei <500 Bars — MVP-Decision: full-replace, Phase-5c+ Polish wenn nötig), `ReplayControls` "Exit Replay-Mode"-Button.
+
+**Vorbedingungen aus dem Original-Spec** (Doc-Status check vor Part 2):
+- (A) SL/TP-Update-Events im EventLog — Commit 5 macht das.
+- (B) 1s-Bars in DB für Trade-Zeitraum — gegeben durch Phase 1b.
+- (C) Forming-Bar-Rendering: `CandlestickItem` inkrementelle Update-API — MVP-Lösung full-replace, deferred polish.
+- (D) `BarBuilder.push_bar` liefert forming-bar-State — vorhanden seit Phase 1e (verwendet `current()` returns `Bar | None`).
+
+**Out-of-Scope (explizit, NICHT in Phase 5c):**
+- Keine erneute Engine-Simulation für Trade-Replay — Backtest-Daten werden visuell wiedergegeben.
+- Keine tick-aware Order-Matching-Semantik (separates Future-Work-Issue).
+- Keine Latenz-Simulation.
+
+### Phase 5c Docs (PR #23, gemergt) ✅
+
+3 Files Doc-Update vor Implementation: `docs/roadmap.md` (neue Phase 5c eingefügt + 5d/5e/5f/5g Renumbering), `CLAUDE.md` (neue "Strategy-Lifecycle (Phase 5c+)"-Invariante + "Strategy-Konventionen"-Section), `docs/strategy-guide.md` ("Intra-Bar vs Close-Based"-Section mit Code-Beispielen + Decision-Matrix).
+
+### Phase 5b Frontend — Optimizer-GUI (PR #22, gemergt) ✅
+
+7 Commits, 47 neue Tests, 3 Screenshots in `docs/phase-5b-screenshots/`:
+
+- **`RangeEditor`** (`src/tradeview/gui/widgets/range_editor.py`) — auto-gen aus `Strategy.parameters()` mirror zum `ParameterEditor`. IntParam → low/high/step QSpinBoxes; FloatParam → low/high/step QDoubleSpinBoxes + Log + step-opt-in QCheckBox; CategoricalParam → multi-select QListWidget. Variable-Checkbox pinnt Param aus dem Sweep.
+- **`CacheHitReplayDialog`** (`src/tradeview/gui/widgets/cache_hit_replay_dialog.py`) — Plan-Anpassung #1. Modal mit "trial reused backtest_run_id #X" + [Open original / Re-run / Cancel].
+- **`OptimizerHeatmapPane`** (`src/tradeview/gui/widgets/optimizer_heatmap.py`) — 2D heatmap (Grid) oder Scatter (Random/Bayesian) bei exactly-2 Variable params, sonst Hint.
+- **`OptimizerTab`** (`src/tradeview/gui/widgets/optimizer_tab.py`) — main BottomTabs slot. Config-Form + RangeEditor + Action-Row + Trials-Table + Heatmap + Dashboard-Button. Signals: `optimizerRunRequested`, `optimizerStopRequested`, `replayRequested`.
+- **`BottomTabs`** — "Optimizer" als 2. Tab zwischen "Strategy Tester" und "Regime Detector".
+- **MainWindow-Wiring** — async-slot `_on_optimizer_run_requested` orchestriert Workers==1 → `OptimizerRunner` / >1 → `PoolOptimizerRunner`. Stop via `task.cancel()` (pool-context-manager drained automatisch). Bayesian+Persist baut `~/.tradeview/optuna/<study>.db` SQLite-Storage, Dashboard-Button startet `optuna-dashboard` via QProcess.
+- **`Settings.optuna_dir`** — neue pydantic-settings Entry, default `~/.tradeview/optuna`.
+
+**StrEnum-Bug während Implementation**: `QComboBox.currentData()` round-trips OptimizerMethod durch QVariant und droppt die Enum-Identität (gleiche Falle wie Phase-5 Output-Tab). `_current_method()`-Helper rehydriert via string-value match.
+
+**Flake-Fix in derselben PR**: `test_speed_change_while_playing_restarts_timer` (PR #17 Phase-5-Test) hatte `> 16` Boundary-Assertion auf einer Timer-basierten Wait — slow GH-Actions hit idx=16 exact. Relaxed auf `>= 16` (preserves intent: "at least one HUNDRED-size tick fired").
 
 ### Phase 5b Backend — Optimizer-Stack (PR #20) ✅
 
@@ -257,21 +343,27 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 ## 🚧 Mitten drin
 
-Nichts offen. PR #20 (Phase 5b Backend) squash-gemergt, main ist grün, lokaler main gepullt, Feature-Branch lokal+remote gelöscht. Saubere Startposition für Phase 5b Frontend.
+**Phase 5c Part 1 — PR offen, wartet auf Merge-Go (eventuell nächste Session).** Branch `feature/p5c-intra-bar-reactions`, 4 Commits ahead of main + 1 progress-update-commit, 807 unit-tests grün, mypy + ruff clean. PR-Body enthält Verdict + 4-Commit-Übersicht + Memory-/Test-Zahlen. Nach Merge: Branch lokal+remote löschen, `git checkout main && git pull`, dann **Phase 5c Part 2** auf neuem Branch `feature/p5c-trade-replay`.
 
 ## 🔜 Direkt als Nächstes
 
-1. **Phase 5b Frontend** auf neuem Branch `feature/p5b-optimizer-gui`. Spec aus dem Backend-Merge-Sign-off:
-   - Optimizer-Tab als 6. Tab im BottomTabs (zwischen Strategy Tester und Regime Detector).
-   - Config-Form: Strategy-Picker + Method (Grid/Random/Bayesian) + Symbol + Date-Range + Objective + Workers + Trials.
-   - Param-Range-Editor: pro `Strategy.parameters()` automatisch generieren — IntParam zeigt min/max/step, FloatParam dito, CategoricalParam zeigt Options.
-   - Run-Button + Progress-Bar mit Trial-Counter + ETA.
-   - Trials-Tabelle sortierbar nach Objective, cached-Status sichtbar (Cache-Icon-Spalte).
-   - Cache-Hit-Replay-Modal: bei Klick auf "Show in Replay" auf einer cached Trial → "This trial reused backtest_run_id #X. Open original run's replay? [Yes / Re-Run Trial]".
-   - 2D-Heatmap-Pane bei 2-Param-Räumen via pyqtgraph `ImageItem` (Param-Achsen + Objective als Farbskala).
-   - "Open Optuna Dashboard"-Button: startet `optuna-dashboard sqlite://...` als Subprocess, öffnet Browser.
-   - Validation: Optimizer-Tab Smoke-Construct, Strategy-Picker triggert Param-Range-Editor-Regeneration, Run-Button mit Mock-Strategy crash-frei, Screenshot mit echtem Run-Result im PR.
-   - Nicht in dieser Slice: Parameter-Importance-Plot (5b+ optional), Walk-Forward-Visualisierung (Phase 5c).
+**Nach Phase 5c Part 1 Merge — Phase 5c Part 2 (Live-Style Trade Replay)** auf neuem Branch `feature/p5c-trade-replay`. 4 Commits geplant (siehe ✅-Section oben für volle Details):
+
+1. **Commit 5** — Broker-Refactor (verwandt Issue #6): `EventLog.ORDER_SL_TP_UPDATED` + `ctx.modify_sl(order_id, new_sl)` + `ctx.modify_tp(order_id, new_tp)` + `SimulatedBroker.modify_bracket_child(...)` mit conservative-Konflikt-Resolution (schlechterer Fill wenn beide-trigger in derselben 1s-Bar). Look-ahead-Property-Test pflichtig. ~150 LOC.
+2. **Commit 6** — `TradeListView` Play-Icon-Spalte + `tradeReplayRequested(Trade)`-Signal. 5-6 unit-tests.
+3. **Commit 7** — `TradeReplayController` separate Klasse (NICHT subclass von `ReplayController`). Eigene State-Machine für 1s-Bar-Fenster `[entry_time, exit_time+buffer]`. Signals: `tickChanged`, `formingBarChanged`, `slLevelChanged`, `tpLevelChanged`. 8-10 unit-tests.
+4. **Commit 8** — MainWindow-Wiring + `ChartPane` Trade-Replay-Mode (SL/TP-Lines + Entry/Exit-Marker) + `CandlestickItem` (full-replace bei <500 Bars als MVP — inkrementelles Update Phase-5c+ wenn Profile zeigt) + `ReplayControls` "Exit Replay-Mode"-Button.
+
+**Architektur-Entscheidungen für Part 2 schon getroffen (siehe Phase 5c Part 1 Section oben):**
+- Option A — vollständige Modify-Order-Semantik (nicht visual-only).
+- Conservative-Konflikt-Resolution analog Phase-2.
+- TradeReplayController als separate Klasse.
+
+**Vorbedingungen** (A/B/C/D im Spec-Doc): A wird in Commit 5 erfüllt, B/D vorhanden, C MVP-Lösung full-replace.
+
+**Out-of-Scope (Phase 5c+):** Parameter-Importance-Plot, Walk-Forward-Visualisierung (5d), tick-aware Order-Matching, Latenz-Simulation.
+
+**Future Cleanup:** R-Multiple im Trade-Tooltip braucht SL-Distanz auf Trade-Record — Phase 8 wenn Drawing-Tools die Brackets visualisieren. Twin-Y / per-series Y-Scaling im OscillatorPane für gemischte Scales (RSI 0-100 + MACD ±0.5) — Phase 8.
 2. R-Multiple im Trade-Tooltip braucht SL-Distanz auf Trade-Record — Phase 8 wenn Drawing-Tools die Brackets visualisieren.
 3. Twin-Y / per-series Y-Scaling im OscillatorPane für gemischte Scales (RSI 0-100 + MACD ±0.5) — Phase 8 Design-Call zusammen mit dem Indikator-Editor.
 
@@ -333,3 +425,6 @@ Nichts offen. PR #20 (Phase 5b Backend) squash-gemergt, main ist grün, lokaler 
 | 2026-05-21 | 5 | Phase 5 (Backtest-Replay) komplett implementiert: `Indicator.PANE` class-attr, `BacktestRunner` QThread + `progress_callback` im Engine, `BacktestResult.indicator_cache` exponiert, `ReplayController` state-machine (forward + seek, kein backwards per Spec), `compute_indicator_series` mit `Indicator.batch_compute` post-run, `TradeMarkerOverlay` via `pg.ScatterPlotItem` mit `format_trade_tooltip` (Long/Short × Entry/Exit, P&L-colored), `EquityCurvePane` + `OscillatorPane` (X-linked, replay-cursor-aware), `MetricsView` + `TradeListView` (filter All/Profitable/Lossy) + `OrderBookStub` (Phase-7 stub) im Output-Tab, `ReplayControls` (Play/Stop/Step + Speed-Combo + Timeline-Slider), `StrategyTesterTab` Input-UI, MainWindow-Wiring (RunRequest → async Bar-Fetch → QThread → load ReplayController → fan-out tickChanged). 643 unit tests grün, mypy --strict + ruff clean. Validation gegen 1mo NQ_100: 58 trades / +$16,388.45 final P&L; ReplayController bei MAX: 2,928 bars/sec (target 1,000). 4 PR-Screenshots gegen reale Daten. PR #15 squash-gemergt mit grüner CI (Lint 1m17s + Tests 2m17s). |
 | 2026-05-21 | 5-val | Phase-5 Vollständigkeits-Check vor Phase 5b. 28 neue Integration-Tests in `tests/integration/test_p5_*.py` (E2E + Replay-Flow + GUI-Smoke + Edge-Cases + Perf-Regression). Keine Phase-5-Production-Bugs gefunden; Verdict-Report `tests/integration/p5_validation_report.md` mit Per-Hardware-Performance-Zahlen + 5 Observations für Phase 5b. CI-Tuning beim ersten Push: Perf-Targets sind für Apple-Silicon-Dev-Hardware (~130k bars/sec) kalibriert, GH-Actions schafft nur ~50k — gefixt mit `pyproject.toml addopts += "-m not slow"` + separater optionaler `Perf Regression` Job mit `continue-on-error: true` + `docs/testing.md` mit Per-Hardware-Class-Tabellen. PR #17 final: Lint+Tests grün gating, Perf rot non-gating wie designed. Merge-Pattern für hardware-sensitive Tests etabliert. |
 | 2026-05-21 | 5b-backend | Phase 5b Backend komplett nach Crash-Recovery (Mac eingefroren mit 132 GB RSS — Test-Bug, kein Prod-Bug). Optimizer-ABC + GridSearch/RandomSearch/Bayesian(Optuna-TPE) + `OptimizerRunner` sequenziell + `PoolOptimizerRunner` parallel (ProcessPoolExecutor mit initializer-based Bars-Sharing via temp parquet + DB-Persistence parent-only + Plugin-Path-Replay statt Class-Pickle). `Trial`-Cache mit SHA-256 cache_key (params + strategy_version + engine_version + start/end + initial_cash). Resume-Mechanik mit Strategy-Version-/Engine-Version-Guards → `OptimizerResumeError`. `Strategy.__init_subclass__` validiert `from_params`-Vertrag at class-definition time. 6 Plan-Anpassungen umgesetzt (Cache-Hit-UI Backend-Side ready, UI im Frontend-PR). Memory-validiert: 11 MB RSS-Growth bei 100 sequenziellen Trials, **0.8 MB** Parent-RSS-Growth bei 50 Trials × 4 Workers (Pool-Architektur korrekt — alle schweren Allocations in Worker-Prozessen). ~80 neue Tests, alle 746 Tests grün, mypy --strict + ruff clean. PR #20 squash-gemergt mit Lint+Tests grün (Perf-Job non-gating). Lessons-Learned: `iter(lambda: Constructor().method(), sentinel)` = Allocation-Bombe (frischer Konstruktor pro Iteration → Sentinel nie erreicht → unbounded list). Detailliert in Notizen-Sektion. |
+| 2026-05-22 | 5b-frontend | Phase 5b Frontend (PR #22, gemergt) komplett: 7 Commits ahead of main, 47 neue Tests. `RangeEditor` (auto-gen aus Strategy.parameters mirror zum ParameterEditor) + `CacheHitReplayDialog` (Plan-Anpassung #1, modal mit Open-original/Re-run/Cancel) + `OptimizerHeatmapPane` (Grid ImageItem / Random+Bayesian ScatterPlotItem bei exactly-2 Variable params) + `OptimizerTab` (BottomTabs 2. Slot, Config-Form + RangeEditor + Action-Row + Trials-Table + Heatmap + Optuna-Dashboard-Button) + MainWindow-Wiring (async-slot Workers==1→OptimizerRunner / >1→PoolOptimizerRunner, Stop via task.cancel() drained über pool-context-manager) + `Settings.optuna_dir` (default `~/.tradeview/optuna`, study-name `<strategy>_<symbol>_<timestamp>.db`). StrEnum-Bug während Impl entdeckt: `QComboBox.currentData()` round-trips Enum durch QVariant und droppt Identität (gleiche Falle wie Phase-5 Output-Tab) — `_current_method()` rehydriert via string-value. Flake-Fix mitgenommen: `test_speed_change_while_playing_restarts_timer` `> 16` → `>= 16` (slow GH-Actions hit Boundary). 3 Screenshots in `docs/phase-5b-screenshots/` via headless Qt-Validation-Script ohne DB-Dependency. |
+| 2026-05-22 | 5c-docs | PR #23 gemergt: docs-only Update für Phase 5c Scope + Renumbering. Neue Phase 5c (Intra-Bar + Live-Replay) eingefügt, alle nachfolgenden Phasen eine Position weitergeschoben (5d=WF, 5e=Regime, 5f=ML-Core, 5g=ML-Integration). CLAUDE.md neue "Strategy-Lifecycle (Phase 5c+)"-Invariante mit per-1s-Bar Callback-Order (match→push→closed-Updates→forming-Updates→equity) + "Strategy-Konventionen"-Section (4 ClassVar-Verträge zusammen: version, timeframes, uses_bar_updates, from_params). docs/strategy-guide.md "Intra-Bar vs Close-Based"-Section mit 2 vollen Code-Beispielen (SmaCrossoverClose vs BreakoutIntraBar) + 2 explizite Anti-Patterns (tick-noise sensitivity, optimizer-sweep latency). |
+| 2026-05-22 | 5c-part1 | Phase 5c Part 1 (Intra-Bar Strategy Reactions) implementiert auf `feature/p5c-intra-bar-reactions`, **PR offen, wartet auf User-Merge-Go (eventuell nächste Session)**. 4 Commits: (1) `Strategy.uses_bar_updates: ClassVar[bool] = False` + `on_bar_update(ctx, forming_bar, is_closed)` Default no-op + 7 unit tests. (2) Engine-Loop intra-bar wiring + 7 snapshot/regression tests; Order pro 1s-Bar: match→push→`on_bar_update(closed, True)`→`on_bar(closed)`→`on_bar_update(new_forming, False)` (Reihenfolge gepinnt in CLAUDE.md, trailing-SL-relevant). (3) Hypothesis look-ahead Property-Test (50 examples, `forming_bar.close ≤ running max von 1s_bar.close bis Trigger-Bar`). (4) Validation: real-data-script (pending lokal-run da DB hier NQ_100 nicht hat) + synthetic CI-smoke `test_intra_bar_breakout.py` (plateau-then-breakout ramp, intra-bar `entry.time` strict earlier als close-based). 807 unit-tests grün, mypy --strict + ruff clean. Architektur-Entscheidungen für Part 2 schon festgezurrt: Option A vollständige Modify-Order-Semantik, conservative Konflikt-Resolution, TradeReplayController als separate Klasse. Lessons-Learned: Trade-Field-Names sind `entry.time`/`exit.time` (nested Fill), nicht `entry_time`/`exit_time`; M5 = 300s (nicht 60s) bei Test-Fixtures wichtig; `builder.current()` returns `None` wenn Bucket noch nicht existiert; Broker-Latency-Invariant gilt auch für `on_bar_update`-Orders (verifiziert). |
