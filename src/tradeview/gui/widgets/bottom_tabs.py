@@ -30,6 +30,7 @@ __all__ = ["BottomTabs"]
 # inside each empty tab body.
 _TABS: tuple[tuple[str, str], ...] = (
     ("Strategy Tester", "Phase 5"),
+    ("Optimizer", "Phase 5b"),
     ("Regime Detector", "Phase 5d"),
     ("Trading", "Phase 7"),
     ("Logs", "Phase 5"),

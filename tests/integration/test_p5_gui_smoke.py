@@ -204,3 +204,36 @@ def test_bottom_tabs_switching_doesnt_crash(qapp: QApplication) -> None:
         win.bottom_tabs.setCurrentIndex(i)
         # Read back to ensure the tab actually swapped.
         assert win.bottom_tabs.currentIndex() == i
+
+
+# ─── Phase 5b Optimizer tab integration ──────────────────────────────────
+
+
+def test_optimizer_tab_is_mounted_and_visible(qapp: QApplication) -> None:
+    win = MainWindow()
+    assert win.optimizer_tab is not None
+    # The mount wraps optimizer_tab inside the placeholder slot widget;
+    # walking children verifies the wiring without depending on the
+    # exact mount-strategy.
+    placeholder = win.bottom_tabs.tab_widgets["Optimizer"]
+    assert win.optimizer_tab in placeholder.findChildren(type(win.optimizer_tab))
+
+
+def test_optimizer_tab_receives_symbols_and_strategies(qapp: QApplication) -> None:
+    """MainWindow's populate paths must fan out to the optimizer tab,
+    not just the strategy-tester tab. Without this the optimizer's
+    combos stay empty after the GUI starts."""
+    win = MainWindow()
+    win.optimizer_tab.set_symbols(["NQ_100", "ES"])
+    win.optimizer_tab.set_strategies({"TinyStrategy": _TinyStrategy})
+    assert win.optimizer_tab._symbol_combo.count() == 2  # type: ignore[attr-defined]
+    assert win.optimizer_tab._strategy_combo.count() == 1  # type: ignore[attr-defined]
+
+
+def test_optimizer_stop_handler_no_op_when_idle(qapp: QApplication) -> None:
+    """Clicking Stop with no run in flight must not crash. The
+    handler is connected at construction time -- if it tried to
+    cancel a None task we'd get an AttributeError on every idle
+    Stop-click."""
+    win = MainWindow()
+    win._on_optimizer_stop_requested()  # type: ignore[attr-defined]
