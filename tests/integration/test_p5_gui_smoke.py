@@ -101,8 +101,7 @@ def _m1_bars(s1_bars: list[Bar]) -> list[Bar]:
 
 def test_main_window_constructs(qapp: QApplication) -> None:
     win = MainWindow()
-    assert win.chart_pane is not None
-    assert win.volume_pane is not None
+    assert win.chart_view is not None
     assert win.equity_pane is not None
     assert win.oscillator_pane is not None
     assert win.replay_controller is not None
@@ -329,12 +328,12 @@ def test_trade_replay_enters_and_exits_chart_replay_mode(qapp: QApplication) -> 
     s1_bars = _s1_window_for(trade)
 
     win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
-    assert win.chart_pane.trade_replay_active is True
+    assert win.chart_view.trade_replay_active is True
     assert not win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
     assert win._trade_replay_controller is not None  # type: ignore[attr-defined]
 
     win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
-    assert win.chart_pane.trade_replay_active is False
+    assert win.chart_view.trade_replay_active is False
     assert win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
     assert win._trade_replay_controller is None  # type: ignore[attr-defined]
 
@@ -373,11 +372,17 @@ def test_trade_replay_seeds_initial_sl_tp_from_event_log(qapp: QApplication) -> 
     win.replay_controller._result = new_result  # type: ignore[attr-defined]
     win.replay_controller._trades = [trade]  # type: ignore[attr-defined]
 
+    # Intercept the bridge's chartCommand emissions — that's where
+    # SL/TP line state lives now that rendering moved to lightweight-
+    # charts. (The pyqtgraph poke at `_sl_line.value()` no longer
+    # applies; the line is a JS-side primitive after the refactor.)
+    captured: list[tuple[str, str]] = []
+    win.chart_view._bridge.chartCommand.connect(  # type: ignore[attr-defined]
+        lambda name, payload: captured.append((name, payload))
+    )
+
     s1_bars = _s1_window_for(trade)
     win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
-    pane = win.chart_pane
-    assert pane._sl_line is not None  # type: ignore[attr-defined]
-    assert pane._tp_line is not None  # type: ignore[attr-defined]
     # Histories are stashed for any external consumer.
     assert len(win._trade_replay_sl_history) == 2  # type: ignore[attr-defined]
     assert len(win._trade_replay_tp_history) == 2  # type: ignore[attr-defined]
@@ -389,9 +394,16 @@ def test_trade_replay_seeds_initial_sl_tp_from_event_log(qapp: QApplication) -> 
     assert ctrl is not None
     entry_idx = next(i for i, b in enumerate(s1_bars) if b.time >= trade.entry.time)
     ctrl.seek(entry_idx)
-    # Initial SL/TP = the `old` field of the first matching modify.
-    assert pane._sl_line.value() == 95.0  # type: ignore[attr-defined]
-    assert pane._tp_line.value() == 110.0  # type: ignore[attr-defined]
+
+    # Initial SL/TP = the `old` field of the first matching modify
+    # (95.0 / 110.0). After seeking past trade.entry.time the bridge
+    # should have emitted set_sl_line and set_tp_line with those prices.
+    sl_emits = [c for c in captured if c[0] == "set_sl_line"]
+    tp_emits = [c for c in captured if c[0] == "set_tp_line"]
+    assert sl_emits, "no set_sl_line emit observed"
+    assert tp_emits, "no set_tp_line emit observed"
+    assert '"price": 95.0' in sl_emits[0][1]
+    assert '"price": 110.0' in tp_emits[0][1]
 
     win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
 
@@ -439,9 +451,11 @@ def test_trade_replay_forming_bar_progresses_as_ticks_advance(qapp: QApplication
     win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
 
 
-def test_trade_replay_signals_propagate_to_chart_pane(qapp: QApplication) -> None:
+def test_trade_replay_signals_propagate_to_chart_view(qapp: QApplication) -> None:
     """The TradeReplayController's `formingBarChanged`, `slLevelChanged`
-    and `tpLevelChanged` signals each move state on the chart pane."""
+    and `tpLevelChanged` signals each emit a corresponding chartCommand
+    via the ChartView's bridge (was: directly poked pyqtgraph
+    InfiniteLine state in the old ChartPane)."""
     win = _load_window_with_result(qapp)
     trade = _make_trade(_t(30), exit_offset=120)
 
@@ -463,22 +477,28 @@ def test_trade_replay_signals_propagate_to_chart_pane(qapp: QApplication) -> Non
     win.replay_controller._result = new_result  # type: ignore[attr-defined]
     win.replay_controller._trades = [trade]  # type: ignore[attr-defined]
 
+    captured: list[tuple[str, str]] = []
+    win.chart_view._bridge.chartCommand.connect(  # type: ignore[attr-defined]
+        lambda name, payload: captured.append((name, payload))
+    )
+
     s1_bars = _s1_window_for(trade)
     win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
     ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
     assert ctrl is not None
 
-    pane = win.chart_pane
     # Step to the trade entry first to activate the seeded SL (the
     # bracket doesn't exist before trade.entry.time).
     entry_idx = next(i for i, b in enumerate(s1_bars) if b.time >= trade.entry.time)
     ctrl.seek(entry_idx)
-    assert pane._sl_line is not None  # type: ignore[attr-defined]
-    assert pane._sl_line.value() == 95.0  # type: ignore[attr-defined]
+    sl_emits = [c for c in captured if c[0] == "set_sl_line"]
+    assert sl_emits, "no SL line emitted at entry"
+    assert '"price": 95.0' in sl_emits[-1][1]
 
     # Advance through the modify timestamp → SL line moves to 97.5.
     target_idx = next(i for i, b in enumerate(s1_bars) if b.time >= _t(45))
     ctrl.seek(target_idx)
-    assert pane._sl_line.value() == 97.5  # type: ignore[attr-defined]
+    sl_emits = [c for c in captured if c[0] == "set_sl_line"]
+    assert '"price": 97.5' in sl_emits[-1][1]
 
     win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]

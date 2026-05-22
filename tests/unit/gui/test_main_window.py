@@ -25,8 +25,7 @@ def test_construction_yields_expected_widget_tree(qapp: QApplication) -> None:
     assert win.strategy_picker is not None
     assert win.refresh_button is not None
     # Central panes.
-    assert win.chart_pane is not None
-    assert win.volume_pane is not None
+    assert win.chart_view is not None
     win.close()
 
 
@@ -67,46 +66,50 @@ def test_no_strategies_dir_keeps_empty_state(qapp: QApplication) -> None:
     win.close()
 
 
-def test_show_no_data_renders_helpful_message(qapp: QApplication) -> None:
+def test_show_no_data_pushes_message_through_bridge(qapp: QApplication) -> None:
+    """The empty-state message is rendered inside the embedded
+    QWebEngineView's DOM after the JS side dispatches the
+    ``set_empty_state`` command. We can't peek at the DOM from
+    Python at unit-test time (no Chromium event loop spun up here),
+    so we verify the bridge's chartCommand signal carries the
+    expected payload."""
     win = MainWindow()
+    captured: list[tuple[str, str]] = []
+    win.chart_view._bridge.chartCommand.connect(  # type: ignore[attr-defined]
+        lambda name, payload: captured.append((name, payload))
+    )
     win._show_no_data("NQ_100", Timeframe.M5)
-    text = win.chart_pane._empty_label.text()
-    assert "NQ_100" in text
-    assert "tradeview ingest dukascopy" in text
     win.close()
+    empty_state_emits = [c for c in captured if c[0] == "set_empty_state"]
+    assert empty_state_emits, "no set_empty_state command emitted"
+    payload = empty_state_emits[-1][1]
+    assert "NQ_100" in payload
+    assert "tradeview ingest dukascopy" in payload
 
 
-def test_chart_pane_has_min_height_so_candles_render(qapp: QApplication) -> None:
-    """Regression for BUG B: ChartPane must enforce a minimumHeight so
-    the splitter can't crush it to a few pixels (which renders candles
-    as 1-px lines on tight Y ranges)."""
+def test_chart_view_has_min_height_so_candles_render(qapp: QApplication) -> None:
+    """Regression for the post-Phase-5c layout fix: the chart view
+    must enforce a minimumHeight so the splitter can't crush it to a
+    few pixels. Carried over from the old ChartPane invariant."""
     win = MainWindow()
-    assert win.chart_pane.minimumHeight() >= 400
+    assert win.chart_view.minimumHeight() >= 400
     win.close()
 
 
 def test_outer_splitter_chart_stack_meets_minimum_on_show(qapp: QApplication) -> None:
-    """Regression for BUG B: with clean QSettings + a normal-sized
-    window, the chart-stack must clear the chart-pane minimum height
-    after show. The pre-fix behaviour gave the chart only ~150 px on
-    show because the bottom-tabs' natural sizeHint dominated; now
-    `bottom_tabs.setMaximumHeight(400)` + `chart_pane.setMinimumHeight(400)`
-    guarantee the chart is always usable."""
+    """Regression for the layout fix: with clean QSettings + a normal-
+    sized window the chart-stack must clear the chart-view minimum
+    height after show."""
     win = MainWindow()
     win.resize(1400, 900)
     win.show()
     qapp.processEvents()
     try:
-        # The chart-pane meets its 400-px minimum even on a moderately
-        # sized window. The exact ratio isn't asserted because Qt's
-        # splitter trades off between setSizes, stretch factors, and
-        # widget min/max hints — the user-facing invariant is just
-        # "candles are visible".
-        assert win.chart_pane.height() >= 400, (
-            f"chart-pane got only {win.chart_pane.height()}px — would be unusable"
+        assert win.chart_view.height() >= 400, (
+            f"chart-view got only {win.chart_view.height()}px — would be unusable"
         )
-        # And the bottom-tabs respects its cap so it doesn't grow to
-        # eat the whole window when the user has a tall monitor.
+        # Bottom-tabs respects its cap so it doesn't grow to eat the
+        # whole window when the user has a tall monitor.
         assert win.bottom_tabs.height() <= 400
     finally:
         win.close()
