@@ -313,6 +313,27 @@ class MainWindow(QMainWindow):
         # that it has real content.
         self.top_bar.indicatorsClicked.connect(self._stub_indicators)
         self.top_bar.testerClicked.connect(self._focus_strategy_tester)
+        # Panel-collapse toggles (post-Phase-5c BUG C). Default: both
+        # panels expanded; toggling persists in QSettings (restored in
+        # `_restore_geometry`). Keyboard shortcuts registered below.
+        self.top_bar.sideToolbarToggled.connect(self._on_side_toolbar_toggled)
+        self.top_bar.bottomTabsToggled.connect(self._on_bottom_tabs_toggled)
+        # Last-known expanded sizes of the outer splitter; restored on
+        # un-collapse so the user gets their previous ratio back.
+        self._outer_sizes_when_expanded: list[int] = [700, 300]
+        # Persisted collapse flags (restored in _restore_geometry).
+        self._bottom_tabs_collapsed: bool = False
+        self._side_toolbar_collapsed: bool = False
+
+        # Keyboard shortcuts (Ctrl+B / Ctrl+Alt+B).
+        toggle_bottom_action = QAction("Toggle Bottom Panel", self)
+        toggle_bottom_action.setShortcut(QKeySequence("Ctrl+B"))
+        toggle_bottom_action.triggered.connect(self.top_bar.bottom_tabs_toggle.toggle)
+        self.addAction(toggle_bottom_action)
+        toggle_side_action = QAction("Toggle Side Panel", self)
+        toggle_side_action.setShortcut(QKeySequence("Ctrl+Alt+B"))
+        toggle_side_action.triggered.connect(self.top_bar.side_toolbar_toggle.toggle)
+        self.addAction(toggle_side_action)
 
         # Replay wiring: ReplayController → all dependent widgets.
         self.replay_controller.tickChanged.connect(self._on_replay_tick)
@@ -937,6 +958,18 @@ class MainWindow(QMainWindow):
             if len(sizes) >= 2 and sizes[0] < 300:
                 total = sum(sizes) or 1000
                 self._outer_splitter.setSizes([int(total * 0.7), int(total * 0.3)])
+        # Restore the panel-collapse flags last so we don't fight the
+        # restored splitter state. False is the default when the key
+        # is missing — QSettings.value returns string "true"/"false"
+        # on Linux but a real bool on macOS, so coerce explicitly.
+        bottom_collapsed = _qsetting_bool(s.value("MainWindow/bottomTabsCollapsed"))
+        side_collapsed = _qsetting_bool(s.value("MainWindow/sideToolbarCollapsed"))
+        if bottom_collapsed:
+            self._apply_bottom_tabs_collapsed(True)
+        self.top_bar.set_bottom_tabs_collapsed(bottom_collapsed)
+        if side_collapsed:
+            self._apply_side_toolbar_collapsed(True)
+        self.top_bar.set_side_toolbar_collapsed(side_collapsed)
 
     def _save_geometry(self) -> None:
         s = self._settings()
@@ -945,6 +978,42 @@ class MainWindow(QMainWindow):
         s.setValue("MainWindow/splitter", self._splitter.saveState())
         s.setValue("MainWindow/sidebar_splitter", self._sidebar_splitter.saveState())
         s.setValue("MainWindow/outer_splitter", self._outer_splitter.saveState())
+        s.setValue("MainWindow/bottomTabsCollapsed", self._bottom_tabs_collapsed)
+        s.setValue("MainWindow/sideToolbarCollapsed", self._side_toolbar_collapsed)
+
+    # ─── Panel-collapse toggles (BUG C) ─────────────────────────────
+
+    def _on_bottom_tabs_toggled(self, collapsed: bool) -> None:
+        self._apply_bottom_tabs_collapsed(collapsed)
+
+    def _on_side_toolbar_toggled(self, collapsed: bool) -> None:
+        self._apply_side_toolbar_collapsed(collapsed)
+
+    def _apply_bottom_tabs_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._bottom_tabs_collapsed:
+            return
+        if collapsed:
+            # Remember the current split so un-collapse restores it.
+            current = self._outer_splitter.sizes()
+            if current and sum(current) > 0 and current[1] > 0:
+                self._outer_sizes_when_expanded = list(current)
+            # Hide bottom-tabs and reclaim its space for the chart-stack.
+            self.bottom_tabs.setVisible(False)
+            total = sum(self._outer_splitter.sizes()) or sum(self._outer_sizes_when_expanded)
+            self._outer_splitter.setSizes([total, 0])
+        else:
+            self.bottom_tabs.setVisible(True)
+            self._outer_splitter.setSizes(self._outer_sizes_when_expanded)
+        self._bottom_tabs_collapsed = collapsed
+
+    def _apply_side_toolbar_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._side_toolbar_collapsed:
+            return
+        # QToolBar.setVisible flips the dock-area placement back/forth;
+        # cleanest API for the user's "hide the icon rail entirely"
+        # mental model.
+        self.side_toolbar.setVisible(not collapsed)
+        self._side_toolbar_collapsed = collapsed
 
     # ─── optimizer wiring ────────────────────────────────────────────
 
@@ -1157,7 +1226,21 @@ class MainWindow(QMainWindow):
         return request.n_trials
 
 
-# ─── Phase 5c Part 2 helpers ────────────────────────────────────────────────
+# ─── helpers ────────────────────────────────────────────────────────────────
+
+
+def _qsetting_bool(value: object) -> bool:
+    """Coerce a QSettings value to bool.
+
+    QSettings returns strings on some platforms (Linux) and the native
+    type on others (macOS). This normalises both so the rest of the code
+    just sees `True`/`False`.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() in ("true", "1", "yes", "on")
+    return False
 
 
 def _extract_sl_tp_history(

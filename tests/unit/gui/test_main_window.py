@@ -121,6 +121,97 @@ def test_bottom_tabs_max_height_caps_dominant_sizehint(qapp: QApplication) -> No
     win.close()
 
 
+def _wipe_main_window_settings() -> None:
+    """Clean QSettings to insulate a test from prior-session state."""
+    from PySide6.QtCore import QSettings  # noqa: PLC0415
+
+    s = QSettings("TradeView", "TradeView")
+    for key in (
+        "MainWindow/geometry",
+        "MainWindow/state",
+        "MainWindow/splitter",
+        "MainWindow/sidebar_splitter",
+        "MainWindow/outer_splitter",
+        "MainWindow/bottomTabsCollapsed",
+        "MainWindow/sideToolbarCollapsed",
+    ):
+        s.remove(key)
+    s.sync()
+
+
+def test_toggle_bottom_tabs_hides_and_restores_size(qapp: QApplication) -> None:
+    """BUG C: clicking the bottom-tabs toggle hides the panel and
+    reclaims its vertical space for the chart-stack. Toggling again
+    restores the previous split."""
+    _wipe_main_window_settings()
+    win = MainWindow()
+    win.resize(1400, 900)
+    win.show()
+    qapp.processEvents()
+    try:
+        # Default = expanded; toggle collapsed.
+        before = win._outer_splitter.sizes()  # type: ignore[attr-defined]
+        assert before[1] > 0
+        win.top_bar.bottom_tabs_toggle.toggle()
+        qapp.processEvents()
+        assert not win.bottom_tabs.isVisible()
+        collapsed_sizes = win._outer_splitter.sizes()  # type: ignore[attr-defined]
+        assert collapsed_sizes[1] == 0
+        # Toggle back — restored.
+        win.top_bar.bottom_tabs_toggle.toggle()
+        qapp.processEvents()
+        assert win.bottom_tabs.isVisible()
+    finally:
+        win.close()
+
+
+def test_toggle_side_toolbar_hides_and_restores(qapp: QApplication) -> None:
+    """BUG C: side toolbar toggle hides the icon rail entirely."""
+    _wipe_main_window_settings()
+    win = MainWindow()
+    win.resize(1400, 900)
+    win.show()
+    qapp.processEvents()
+    try:
+        assert win.side_toolbar.isVisible()
+        win.top_bar.side_toolbar_toggle.toggle()
+        qapp.processEvents()
+        assert not win.side_toolbar.isVisible()
+        win.top_bar.side_toolbar_toggle.toggle()
+        qapp.processEvents()
+        assert win.side_toolbar.isVisible()
+    finally:
+        win.close()
+
+
+def test_collapse_state_persists_via_qsettings(qapp: QApplication) -> None:
+    """Collapse flags round-trip through QSettings so the next launch
+    opens with the same layout."""
+    _wipe_main_window_settings()
+    try:
+        win = MainWindow()
+        win.show()
+        qapp.processEvents()
+        # Collapse both panels, save geometry, close.
+        win.top_bar.bottom_tabs_toggle.toggle()
+        win.top_bar.side_toolbar_toggle.toggle()
+        qapp.processEvents()
+        win._save_geometry()  # type: ignore[attr-defined]
+        win.close()
+
+        # Re-open: collapsed state should be restored.
+        win2 = MainWindow()
+        win2.show()
+        qapp.processEvents()
+        try:
+            assert not win2.bottom_tabs.isVisible()
+            assert not win2.side_toolbar.isVisible()
+        finally:
+            win2.close()
+    finally:
+        _wipe_main_window_settings()
+
+
 def test_restore_geometry_overrides_tiny_chart_stack(qapp: QApplication, tmp_path: Path) -> None:
     """Regression for BUG B: if a prior session left the outer splitter
     in a state where the chart-stack got < 300 px, restore_geometry must
