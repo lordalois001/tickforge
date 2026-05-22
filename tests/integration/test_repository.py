@@ -141,16 +141,21 @@ async def test_get_bars_empty_range_returns_empty_dataframe_with_schema(
     assert df.schema == pl.Schema(BAR_SCHEMA)
 
 
-# ─── get_bars: CAGGs ─────────────────────────────────────────────────────────
+# ─── get_bars: on-the-fly aggregation from bars_1s ──────────────────────────
 
 
-async def test_get_bars_m1_reads_continuous_aggregate(
+async def test_get_bars_m1_aggregates_from_bars_1s_without_cagg_refresh(
     clean_db: None,
     raw_conn: psycopg.Connection,
 ) -> None:
+    """**Regression guard for the post-Phase-5c BUG A**: the repository
+    must serve higher-TF queries by aggregating ``bars_1s`` on the fly,
+    *not* by reading a continuous-aggregate table. This test deliberately
+    skips ``refresh_continuous_aggregate`` — if the implementation still
+    routes through the CAGG, the result is empty and this test fails.
+    """
     sid = _register_symbol(raw_conn, "ES")
     base = datetime(2024, 7, 2, 9, 30, 0, tzinfo=UTC)
-    # 60 seconds of bars in the M1 bucket starting at `base`.
     _insert_bars_1s(
         raw_conn,
         sid,
@@ -167,7 +172,8 @@ async def test_get_bars_m1_reads_continuous_aggregate(
             for i in range(60)
         ],
     )
-    _refresh_cagg(raw_conn, "bars_1m", base - timedelta(minutes=1), base + timedelta(minutes=2))
+    # NOTE: NO _refresh_cagg call here. The query must succeed against
+    # bars_1s alone.
 
     async with BarRepository.from_settings() as repo:
         df = await repo.get_bars("ES", Timeframe.M1, base, base + timedelta(minutes=2))
@@ -180,6 +186,135 @@ async def test_get_bars_m1_reads_continuous_aggregate(
     assert row["open"] == pytest.approx(100.0)
     assert row["close"] == pytest.approx(100.59)
     assert row["volume"] == pytest.approx(600.0)
+
+
+async def test_get_bars_m5_aggregation_matches_bar_builder(
+    clean_db: None,
+    raw_conn: psycopg.Connection,
+) -> None:
+    """Correctness: the SQL aggregation must yield byte-identical OHLCV
+    + VWAP values to what :class:`BarBuilder.push_bar` produces for the
+    same 1s input. The repository and the backtest engine must agree
+    on what an M5 bar *is* — otherwise the chart would display
+    different candles than the engine traded against."""
+    from tradeview.data.aggregation.bar_builder import BarBuilder  # noqa: PLC0415
+    from tradeview.data.types import Bar  # noqa: PLC0415
+
+    sid = _register_symbol(raw_conn, "ES")
+    base = datetime(2024, 7, 2, 14, 0, 0, tzinfo=UTC)
+    # Realistic OHLC with VWAP per second.
+    s1_bars_for_builder: list[Bar] = []
+    price = 100.0
+    for i in range(300):  # 5 minutes
+        # Deterministic walk.
+        price += ((i * 13) % 7 - 3) * 0.03
+        op = price
+        cl = price + ((i * 17) % 5 - 2) * 0.02
+        hi = max(op, cl) + 0.05
+        lo = min(op, cl) - 0.05
+        vol = 5.0 + (i % 11)
+        tick_count = 3 + (i % 4)
+        # VWAP = mid-price for synthetic data: matches BarBuilder's
+        # absorb_bar path which carries the bar's own vwap.
+        vwap = (hi + lo + op + cl) / 4
+        t = base + timedelta(seconds=i)
+        # Insert the row with vwap into bars_1s — direct SQL since
+        # _insert_bars_1s doesn't carry vwap.
+        with raw_conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO bars_1s (time, symbol_id, open, high, low, close, "
+                "  volume, tick_count, vwap) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (t, sid, op, hi, lo, cl, vol, tick_count, vwap),
+            )
+        s1_bars_for_builder.append(
+            Bar(
+                time=t,
+                symbol="ES",
+                timeframe=Timeframe.S1,
+                open=op,
+                high=hi,
+                low=lo,
+                close=cl,
+                volume=vol,
+                tick_count=tick_count,
+                vwap=vwap,
+            )
+        )
+
+    builder = BarBuilder(symbol="ES", timeframe=Timeframe.M5)
+    builder_bar = None
+    for sb in s1_bars_for_builder:
+        closed = builder.push_bar(sb)
+        if closed is not None:
+            builder_bar = closed
+    # The 5-minute bucket closes when the *next* second outside the
+    # bucket pushes; with exactly 300s of input we close it explicitly.
+    if builder_bar is None:
+        builder_bar = builder.close()
+    assert builder_bar is not None
+
+    async with BarRepository.from_settings() as repo:
+        df = await repo.get_bars("ES", Timeframe.M5, base, base + timedelta(minutes=10))
+    assert df.height == 1
+    sql_row = df.row(0, named=True)
+
+    assert sql_row["open"] == pytest.approx(builder_bar.open)
+    assert sql_row["high"] == pytest.approx(builder_bar.high)
+    assert sql_row["low"] == pytest.approx(builder_bar.low)
+    assert sql_row["close"] == pytest.approx(builder_bar.close)
+    assert sql_row["volume"] == pytest.approx(builder_bar.volume)
+    assert sql_row["tick_count"] == builder_bar.tick_count
+    assert sql_row["vwap"] == pytest.approx(builder_bar.vwap, rel=1e-9)
+
+
+async def test_latest_bar_higher_tf_aggregates_without_cagg(
+    clean_db: None,
+    raw_conn: psycopg.Connection,
+) -> None:
+    sid = _register_symbol(raw_conn, "ES")
+    base = datetime(2024, 7, 3, 12, 0, 0, tzinfo=UTC)
+    _insert_bars_1s(
+        raw_conn,
+        sid,
+        [
+            (
+                base + timedelta(seconds=i),
+                100.0 + i * 0.01,
+                100.0 + i * 0.01,
+                100.0 + i * 0.01,
+                100.0 + i * 0.01,
+                5.0,
+                1,
+            )
+            for i in range(180)
+        ],
+    )
+    async with BarRepository.from_settings() as repo:
+        bar = await repo.latest_bar("ES", Timeframe.M1)
+    assert bar is not None
+    # Most-recent M1 bucket starts at base + 2 min (3rd minute).
+    assert bar.time == base + timedelta(minutes=2)
+    assert bar.timeframe is Timeframe.M1
+
+
+async def test_tail_higher_tf_aggregates_without_cagg(
+    clean_db: None,
+    raw_conn: psycopg.Connection,
+) -> None:
+    sid = _register_symbol(raw_conn, "ES")
+    base = datetime(2024, 7, 3, 13, 0, 0, tzinfo=UTC)
+    # 5 full M1 buckets of bars.
+    _insert_bars_1s(
+        raw_conn,
+        sid,
+        [(base + timedelta(seconds=i), 100.0, 100.0, 100.0, 100.0, 1.0, 1) for i in range(60 * 5)],
+    )
+    async with BarRepository.from_settings() as repo:
+        df = await repo.tail("ES", Timeframe.M1, limit=3)
+    assert df.height == 3
+    # Tail = last 3 M1 buckets in ascending order.
+    expected_times = [base + timedelta(minutes=i) for i in (2, 3, 4)]
+    assert df["time"].to_list() == expected_times
 
 
 # ─── latest_bar ──────────────────────────────────────────────────────────────
@@ -284,7 +419,11 @@ async def test_gap_check_threshold_scales_with_timeframe(
     clean_db: None,
     raw_conn: psycopg.Connection,
 ) -> None:
-    """M1 default threshold = 180s. Consecutive M1 bars are not gaps."""
+    """M1 default threshold = 180s. Consecutive M1 bars are not gaps.
+
+    Like ``get_bars``, ``gap_check`` for higher TFs now aggregates from
+    ``bars_1s`` on the fly — no CAGG refresh required.
+    """
     sid = _register_symbol(raw_conn, "ES")
     base = datetime(2024, 7, 3, 9, 30, 0, tzinfo=UTC)
     # Three consecutive 1-minute buckets of bars
@@ -304,7 +443,6 @@ async def test_gap_check_threshold_scales_with_timeframe(
             for i in range(180)
         ],
     )
-    _refresh_cagg(raw_conn, "bars_1m", base - timedelta(minutes=1), base + timedelta(minutes=4))
 
     async with BarRepository.from_settings() as repo:
         gaps = await repo.gap_check("ES", Timeframe.M1, base, base + timedelta(minutes=4))

@@ -66,6 +66,10 @@ class TopBar(QWidget):
     refreshClicked = Signal()  # noqa: N815
     indicatorsClicked = Signal()  # noqa: N815
     testerClicked = Signal()  # noqa: N815
+    # Layout-collapse toggles (Phase 5c-followup). Fired with the *new*
+    # collapsed-state — True = panel hidden, False = panel visible.
+    sideToolbarToggled = Signal(bool)  # noqa: N815
+    bottomTabsToggled = Signal(bool)  # noqa: N815
 
     ICON_PX = 18
 
@@ -102,6 +106,20 @@ class TopBar(QWidget):
             tooltip="Refresh data",
         )
         self.refresh_button.clicked.connect(self.refreshClicked)
+        # Panel-toggle buttons — checkable so the icon's pressed-state
+        # reflects whether the panel is currently collapsed.
+        self.side_toolbar_toggle = self._icon_button(
+            "mdi.dock-left",
+            tooltip="Toggle left sidebar (Ctrl+Alt+B)",
+            checkable=True,
+        )
+        self.side_toolbar_toggle.toggled.connect(self.sideToolbarToggled)
+        self.bottom_tabs_toggle = self._icon_button(
+            "mdi.dock-bottom",
+            tooltip="Toggle bottom panel (Ctrl+B)",
+            checkable=True,
+        )
+        self.bottom_tabs_toggle.toggled.connect(self.bottomTabsToggled)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(spacing.md, spacing.sm, spacing.md, spacing.sm)
@@ -118,8 +136,32 @@ class TopBar(QWidget):
         layout.addWidget(self.indicators_button)
         layout.addWidget(self.tester_button)
         layout.addWidget(_make_divider())
+        layout.addWidget(self.side_toolbar_toggle)
+        layout.addWidget(self.bottom_tabs_toggle)
+        layout.addWidget(_make_divider())
         layout.addWidget(self.refresh_button)
         self.setLayout(layout)
+
+    # ─── panel-collapse state ───────────────────────────────────────
+
+    def set_side_toolbar_collapsed(self, collapsed: bool) -> None:
+        """Sync the toggle button's checked state without re-firing the
+        signal. Used by MainWindow to reflect the persisted state on
+        startup."""
+        blocker = self.side_toolbar_toggle.blockSignals(True)
+        try:
+            self.side_toolbar_toggle.setChecked(collapsed)
+        finally:
+            self.side_toolbar_toggle.blockSignals(blocker)
+
+    def set_bottom_tabs_collapsed(self, collapsed: bool) -> None:
+        """Same as ``set_side_toolbar_collapsed`` but for the bottom-tabs
+        toggle."""
+        blocker = self.bottom_tabs_toggle.blockSignals(True)
+        try:
+            self.bottom_tabs_toggle.setChecked(collapsed)
+        finally:
+            self.bottom_tabs_toggle.blockSignals(blocker)
 
     # ─── public passthroughs ────────────────────────────────────────
 
@@ -140,7 +182,13 @@ class TopBar(QWidget):
 
     # ─── internals ──────────────────────────────────────────────────
 
-    def _icon_button(self, icon_name: str, *, tooltip: str) -> QToolButton:
+    def _icon_button(
+        self,
+        icon_name: str,
+        *,
+        tooltip: str,
+        checkable: bool = False,
+    ) -> QToolButton:
         btn = QToolButton(self)
         btn.setIcon(qta.icon(icon_name, color=colors.text_secondary))
         btn.setIconSize(QSize(self.ICON_PX, self.ICON_PX))
@@ -149,4 +197,6 @@ class TopBar(QWidget):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setProperty("topBarButton", True)
         btn.setFixedSize(32, 32)
+        if checkable:
+            btn.setCheckable(True)
         return btn
