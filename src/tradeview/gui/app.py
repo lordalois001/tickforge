@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QApplication
 
 from tradeview.gui.fonts import load_bundled_fonts
@@ -31,12 +32,29 @@ def bootstrap(argv: list[str] | None = None) -> QApplication:
     one yet; otherwise reuses the existing instance.
 
     Side effects:
+      * **Application-wide `QLocale` forced to ``QLocale.c()``** so every
+        QDoubleSpinBox / QSpinBox / QLocale-aware parser uses ``.`` as
+        the decimal separator regardless of the OS region. Without this,
+        a user on a German system would type ``0,00001`` into the
+        optimizer's float-step spinbox and Qt would parse it as
+        ``0.0`` (comma read as thousand-grouping) — which then fails
+        the optimizer's ``FloatRange: step must be > 0`` validator.
+        Forcing the C locale here is the single chokepoint; we must set
+        it **before** the ``QApplication`` constructor runs, otherwise
+        Qt latches the OS locale onto each widget at construction time
+        and re-defaulting later doesn't propagate.
       * Bundled Inter / JetBrains Mono fonts are registered with
         `QFontDatabase` (warns via structlog if any are missing).
       * Global QSS from `build_stylesheet()` is applied.
       * pyqtgraph globals (`background`, `foreground`, `antialias`) are
         set from theme tokens.
     """
+    # Force the C locale BEFORE any QApplication construction. This is
+    # idempotent and cheap — calling it again on reuse is harmless and
+    # actively useful if some piece of code mutated the default between
+    # `bootstrap()` calls.
+    QLocale.setDefault(QLocale.c())
+
     existing = QApplication.instance()
     if isinstance(existing, QApplication):
         # Reuse — e.g. inside the session-scoped pytest fixture.
