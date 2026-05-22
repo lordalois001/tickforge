@@ -353,6 +353,190 @@ def test_cancel_parent_after_fill_cancels_active_children() -> None:
     assert all(c.status is OrderStatus.CANCELLED for c in children)
 
 
+# ─── Bracket modify (Phase 5c Part 2) ──────────────────────────────────────
+
+
+def test_modify_bracket_child_updates_sl_and_refreshes_time() -> None:
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    b.apply_fill(_fill(OrderSide.BUY, qty=1, price=100.0, order_id=parent_id))
+
+    sl = next(o for o in b.pending_orders if o.type is OrderType.STOP)
+    assert sl.stop_price == 95.0
+    old_time = sl.time
+
+    child_id, kind, old_price, new_price = b.modify_bracket_child(
+        parent_id, time=_t(30), new_stop=96.5
+    )
+    assert child_id == sl.id
+    assert kind == "sl"
+    assert old_price == 95.0
+    assert new_price == 96.5
+
+    sl_after = next(o for o in b.all_orders() if o.id == sl.id)
+    assert sl_after.stop_price == 96.5
+    assert sl_after.limit_price is None  # unchanged
+    assert sl_after.time == _t(30)
+    assert sl_after.time != old_time
+    assert sl_after.status is OrderStatus.PENDING  # still active
+
+
+def test_modify_bracket_child_updates_tp() -> None:
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    b.apply_fill(_fill(OrderSide.BUY, qty=1, price=100.0, order_id=parent_id))
+    tp = next(o for o in b.pending_orders if o.type is OrderType.LIMIT)
+
+    child_id, kind, old_price, new_price = b.modify_bracket_child(
+        parent_id, time=_t(10), new_limit=110.0
+    )
+    assert child_id == tp.id
+    assert kind == "tp"
+    assert old_price == 105.0
+    assert new_price == 110.0
+
+    tp_after = next(o for o in b.all_orders() if o.id == tp.id)
+    assert tp_after.limit_price == 110.0
+    assert tp_after.stop_price is None  # SL not touched
+
+
+def test_modify_bracket_child_works_while_children_still_inactive() -> None:
+    """Strategy may adjust SL/TP between submit_bracket and entry fill."""
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.LIMIT,
+        entry_price=99.0,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    # SL is INACTIVE until the parent limit fills.
+    sl_before = next(
+        o for o in b.all_orders() if o.parent_id == parent_id and o.type is OrderType.STOP
+    )
+    assert sl_before.status is OrderStatus.INACTIVE
+
+    _, kind, old_price, new_price = b.modify_bracket_child(parent_id, time=_t(5), new_stop=94.0)
+    assert kind == "sl"
+    assert old_price == 95.0
+    assert new_price == 94.0
+    sl_after = next(o for o in b.all_orders() if o.id == sl_before.id)
+    assert sl_after.stop_price == 94.0
+    # Status preserved — still waiting for the parent.
+    assert sl_after.status is OrderStatus.INACTIVE
+
+
+def test_modify_bracket_child_rejects_when_neither_or_both_prices_set() -> None:
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    with pytest.raises(ValueError, match="exactly one"):
+        b.modify_bracket_child(parent_id, time=_t(1))
+    with pytest.raises(ValueError, match="exactly one"):
+        b.modify_bracket_child(parent_id, time=_t(1), new_stop=94.0, new_limit=110.0)
+
+
+def test_modify_bracket_child_rejects_unknown_parent() -> None:
+    b = _broker()
+    with pytest.raises(KeyError, match="unknown parent order id 999"):
+        b.modify_bracket_child(999, time=_t(1), new_stop=94.0)
+
+
+def test_modify_bracket_child_rejects_non_bracket_parent() -> None:
+    b = _broker()
+    # Plain (non-bracket) order has no children to modify.
+    order_id = b.place_order(time=_t(), side=OrderSide.BUY, qty=1, type_=OrderType.MARKET)
+    with pytest.raises(ValueError, match="no SL child"):
+        b.modify_bracket_child(order_id, time=_t(1), new_stop=94.0)
+    with pytest.raises(ValueError, match="no TP child"):
+        b.modify_bracket_child(order_id, time=_t(1), new_limit=110.0)
+
+
+def test_modify_bracket_child_rejects_filled_child() -> None:
+    """Once SL fills (TP cancelled by OCO), modify_sl must raise.
+
+    This is the conservative-conflict-resolution rule: if matching in the
+    current 1s bar already triggered the old SL, the child is FILLED before
+    the on_bar_update callback runs, and a modify attempt is an error
+    (the original Trailing-SL decision is moot).
+    """
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    b.apply_fill(_fill(OrderSide.BUY, qty=1, price=100.0, order_id=parent_id))
+    sl = next(o for o in b.pending_orders if o.type is OrderType.STOP)
+    # SL fills → exit.
+    b.apply_fill(_fill(OrderSide.SELL, qty=1, price=95.0, order_id=sl.id))
+    with pytest.raises(ValueError, match="filled"):
+        b.modify_bracket_child(parent_id, time=_t(10), new_stop=96.0)
+
+
+def test_modify_bracket_child_rejects_cancelled_child() -> None:
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    b.apply_fill(_fill(OrderSide.BUY, qty=1, price=100.0, order_id=parent_id))
+    tp = next(o for o in b.pending_orders if o.type is OrderType.LIMIT)
+    # TP fills → SL cancelled by OCO.
+    b.apply_fill(_fill(OrderSide.SELL, qty=1, price=105.0, order_id=tp.id))
+    with pytest.raises(ValueError, match="cancelled"):
+        b.modify_bracket_child(parent_id, time=_t(10), new_stop=96.0)
+
+
+def test_modify_bracket_child_repeated_modify_chains() -> None:
+    """Trailing SL: each modify replaces the previous value."""
+    b = _broker()
+    parent_id = b.submit_bracket(
+        time=_t(),
+        side=OrderSide.BUY,
+        qty=1,
+        entry_type=OrderType.MARKET,
+        stop_price=95.0,
+        target_price=105.0,
+    )
+    b.apply_fill(_fill(OrderSide.BUY, qty=1, price=100.0, order_id=parent_id))
+    _, _, old1, new1 = b.modify_bracket_child(parent_id, time=_t(10), new_stop=96.0)
+    _, _, old2, new2 = b.modify_bracket_child(parent_id, time=_t(20), new_stop=97.5)
+    assert (old1, new1) == (95.0, 96.0)
+    assert (old2, new2) == (96.0, 97.5)
+    sl = next(o for o in b.pending_orders if o.type is OrderType.STOP)
+    assert sl.stop_price == 97.5
+
+
 # ─── Hypothesis property tests ──────────────────────────────────────────────
 
 

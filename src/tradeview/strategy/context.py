@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 import polars as pl
 import structlog
 
+from tradeview.backtest.event_log import EventLog
 from tradeview.backtest.types import Order, OrderSide, OrderStatus, OrderType, Position
 from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
 from tradeview.indicators.base import Indicator, IndicatorCache
@@ -76,6 +77,9 @@ class StrategyContext(Protocol):
     def cancel(self, order_id: int) -> None: ...
     def cancel_all(self) -> int: ...
 
+    def modify_sl(self, parent_order_id: int, new_sl: float) -> int: ...
+    def modify_tp(self, parent_order_id: int, new_tp: float) -> int: ...
+
     def position(self) -> Position: ...
     def open_orders(self) -> list[Order]: ...
     def cash(self) -> float: ...
@@ -108,6 +112,10 @@ class BacktestContext:
     """Timeframes the strategy declared. `ctx.indicator(..., timeframe=tf)`
     is rejected if `tf` is outside this set. Default empty = any (used by
     unit tests that don't go through the engine)."""
+    event_log: EventLog | None = None
+    """Optional `EventLog` sink. When provided, `ctx.modify_sl` / `modify_tp`
+    append an `ORDER_SL_TP_UPDATED` event for replay correlation. Unit tests
+    that don't care about events can leave this None."""
     _now: datetime = field(init=False, default=datetime.min)
     _history: dict[Timeframe, list[Bar]] = field(init=False, default_factory=dict)
     _last_mark_price: float = field(init=False, default=0.0)
@@ -259,6 +267,53 @@ class BacktestContext:
         for oid in ids:
             self.broker.cancel(oid)
         return len(ids)
+
+    def modify_sl(self, parent_order_id: int, new_sl: float) -> int:
+        """Modify the SL (STOP child) of the bracket whose entry is
+        `parent_order_id`. Returns the child order id.
+
+        The modify uses `ctx.now` as the new order time, so the existing
+        matcher-eligibility filter excludes the child from the current 1s
+        bar — it can fill at the new price starting from the next 1s bar
+        (the broker-latency invariant, applied to modifies). Raises
+        `ValueError` if the parent isn't a bracket or the SL is already
+        FILLED / CANCELLED.
+        """
+        return self._modify_bracket_child(parent_order_id, new_stop=new_sl)
+
+    def modify_tp(self, parent_order_id: int, new_tp: float) -> int:
+        """Modify the TP (LIMIT child) of the bracket whose entry is
+        `parent_order_id`. Returns the child order id.
+
+        Same look-ahead rules as `modify_sl`.
+        """
+        return self._modify_bracket_child(parent_order_id, new_limit=new_tp)
+
+    def _modify_bracket_child(
+        self,
+        parent_order_id: int,
+        *,
+        new_stop: float | None = None,
+        new_limit: float | None = None,
+    ) -> int:
+        child_id, kind, old_price, new_price = self.broker.modify_bracket_child(
+            parent_order_id,
+            time=self._now,
+            new_stop=new_stop,
+            new_limit=new_limit,
+        )
+        if self.event_log is not None:
+            self.event_log.order_sl_tp_updated(
+                self._now,
+                {
+                    "parent_id": parent_order_id,
+                    "child_id": child_id,
+                    "kind": kind,
+                    "old": old_price,
+                    "new": new_price,
+                },
+            )
+        return child_id
 
     # ─── StrategyContext: state read ─────────────────────────────────────
 
