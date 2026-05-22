@@ -43,10 +43,23 @@ from tradeview.gui.chart.datetime_axis import DateTimeAxisItem
 from tradeview.gui.chart.downsample import lttb
 from tradeview.gui.theme import colors, fonts, style_plot_widget
 
-__all__ = ["DOWNSAMPLE_THRESHOLD", "ChartPane"]
+__all__ = ["DEFAULT_VISIBLE_BARS", "DOWNSAMPLE_THRESHOLD", "ChartPane"]
 
 
 DOWNSAMPLE_THRESHOLD = 10_000
+
+# How many bars the chart shows by default after a fresh `set_data`.
+# 200 is the TradingView-ish sweet spot at typical chart widths
+# (1200-1600 px) — bars stay readable (≥ 4 px wide on M5/M15) without
+# being so few that context is lost. User pans/zooms freely from there.
+DEFAULT_VISIBLE_BARS = 200
+
+# Minimum candle-body width in screen pixels. Below this, bodies look
+# like vertical lines and the bull/bear colour signal is lost. The
+# ChartPane bumps the body width back up to this threshold when the
+# user zooms out far enough that the natural data-unit width would
+# render sub-2-pixel.
+_MIN_BODY_PX = 2.0
 
 
 def _df_to_arrays(
@@ -164,6 +177,35 @@ class ChartPane(QWidget):
         layout.addWidget(self._plot_widget)
         self.setLayout(layout)
 
+        # ─── Pan/zoom navigation state ────────────────────────────────
+        # The data extent of the last `set_data` call — used by
+        # double-click reset, by `setLimits` so the user can't scroll
+        # into the future / before the data starts, and by the dynamic
+        # body-width recomputation on view-range changes.
+        self._data_x_min: float = 0.0
+        self._data_x_max: float = 0.0
+        self._default_visible_bars: int = DEFAULT_VISIBLE_BARS
+        # Suppress recursion: `_on_range_changed` may bump the candle
+        # body width, which doesn't change the view range but pyqtgraph
+        # can still re-emit on its own — guard with a flag.
+        self._in_range_change: bool = False
+        # Default body width chosen for the current data (median gap).
+        self._natural_body_width: float = 1.0
+
+        # Mouse mode: left-button drag pans, no rubber-band zoom (which
+        # is the pyqtgraph default if MouseEnabled is off). Set it
+        # explicitly so future-Qt-version defaults can't drift it.
+        vb = self.view_box
+        vb.setMouseEnabled(x=True, y=True)
+        vb.setMouseMode(pg.ViewBox.PanMode)
+        # Recompute body width whenever the view range changes.
+        vb.sigRangeChanged.connect(self._on_range_changed)
+
+        # Keyboard focus so arrow-key panning works when the plot
+        # widget is clicked (not just the parent main window).
+        self._plot_widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._plot_widget.installEventFilter(self)
+
         # ─── Phase 5c Part 2: Trade-Replay-Mode items (created once,
         # added/removed from the plot on enter/exit) ─────────────────
         self._trade_replay_active: bool = False
@@ -185,11 +227,22 @@ class ChartPane(QWidget):
         trade-marker overlay)."""
         return self._plot_item
 
-    def set_data(self, df: pl.DataFrame) -> None:
-        """Render `df` (BAR_SCHEMA Polars frame). Empty df → empty state."""
+    def set_data(self, df: pl.DataFrame, *, default_visible_bars: int | None = None) -> None:
+        """Render `df` (BAR_SCHEMA Polars frame). Empty df → empty state.
+
+        The X view starts right-anchored on the last ``default_visible_bars``
+        (default ``DEFAULT_VISIBLE_BARS = 200``) — TradingView-style. The
+        user pans/zooms from there; double-click resets. ``setLimits``
+        clamps the view so it can't scroll past the data on either side.
+        """
         if df.height == 0:
             self._show_empty_state("No bars to display.")
             return
+        n_visible = (
+            default_visible_bars if default_visible_bars is not None else self._default_visible_bars
+        )
+        self._default_visible_bars = n_visible
+
         x, o, h, low_, c, v, times = _df_to_arrays(df)
         if x.shape[0] > DOWNSAMPLE_THRESHOLD:
             x, o, h, low_, c = lttb(x, o, h, low_, c, DOWNSAMPLE_THRESHOLD)
@@ -203,9 +256,32 @@ class ChartPane(QWidget):
                 del _x_full  # appease lint; np.interp computed already
         self._candles.set_data(x, o, h, low_, c)
         self._crosshair.set_data(x, o, h, low_, c, v, times)
-        # Reset Y-axis to the data range (X stays user-controlled).
-        self._plot_item.enableAutoRange(axis="y", enable=True)
-        self._plot_item.setXRange(float(x.min()), float(x.max()), padding=0.02)
+        self._natural_body_width = self._candles.current_body_width()
+
+        # Record data extent for setLimits + double-click reset.
+        self._data_x_min = float(x.min())
+        self._data_x_max = float(x.max())
+
+        # Clamp the view so the user can't scroll past the data on
+        # either side. A small padding lets the right-most candle's
+        # right edge stay visible at the boundary instead of being
+        # clipped flush to the axis.
+        vb = self.view_box
+        pad = self._natural_body_width  # one bar's worth of slack
+        vb.setLimits(
+            xMin=self._data_x_min - pad,
+            xMax=self._data_x_max + pad,
+        )
+
+        # Right-anchored default view: last `n_visible` bars.
+        self._reset_to_default_view()
+
+        # Y-axis tracks the visible X slice rather than the whole data
+        # range — without this the chart shows the full month's price
+        # extremes regardless of where the user has panned/zoomed.
+        vb.setAutoVisible(y=True)
+        vb.enableAutoRange(axis="y", enable=True)
+
         # Current-price tag at the last close.
         last_x = float(x[-1])
         last_c = float(c[-1])
@@ -213,6 +289,26 @@ class ChartPane(QWidget):
         self._current_price.setPos(last_x, last_c)
         self._current_price.show()
         self._hide_empty_state()
+
+    def _reset_to_default_view(self) -> None:
+        """Right-anchor the X view to the last ``_default_visible_bars``.
+
+        Used by both ``set_data`` (initial render) and the double-click
+        handler.
+        """
+        if self._data_x_max <= self._data_x_min:
+            return
+        bar_w = self._natural_body_width or 1.0
+        # `body_width = median_gap * ratio`, so the implied bar-spacing
+        # is `body_width / ratio`. We want exactly `n_visible` bars
+        # of spacing visible. Approximate `gap = body_width / 0.7`
+        # (the default body_width_ratio) — close enough for view
+        # framing.
+        bar_spacing = bar_w / 0.7
+        visible_span = bar_spacing * self._default_visible_bars
+        x_max = self._data_x_max + bar_w  # one bar of right-side slack
+        x_min = max(self._data_x_min, x_max - visible_span)
+        self._plot_item.setXRange(x_min, x_max, padding=0.0)
 
     def set_empty_state(self, message: str) -> None:
         """Explicit empty state — called by the main window when a load
@@ -223,6 +319,122 @@ class ChartPane(QWidget):
         """Reset both axes to the data range. Bound to the chart's
         context-menu "Auto-Scale" action and to the host's button."""
         self._plot_item.enableAutoRange(axis="xy", enable=True)
+
+    # ─── Pan/zoom navigation (post-PR-#28 follow-up) ─────────────────
+
+    def _on_range_changed(self, _view_box: pg.ViewBox, _ranges: object) -> None:
+        """Recompute candle body width so bodies stay >= 2 screen px.
+
+        Pyqtgraph's `viewPixelSize()` returns ``(dx_per_px, dy_per_px)``
+        in data units. Multiply by the desired min-pixel-width to get
+        the min-data-width that produces ≥ ``_MIN_BODY_PX`` on screen.
+        We pick the larger of (natural body width, min-screen width)
+        so zooming in still shows the natural ratio.
+        """
+        if self._in_range_change or self._data_x_max <= self._data_x_min:
+            return
+        self._in_range_change = True
+        try:
+            px_x, _px_y = self.view_box.viewPixelSize()
+            if px_x <= 0:
+                return
+            min_data_width = px_x * _MIN_BODY_PX / 0.7  # body = gap * 0.7
+            target_body = max(self._natural_body_width, min_data_width * 0.7)
+            self._candles.set_body_width(target_body)
+        finally:
+            self._in_range_change = False
+
+    def eventFilter(self, obj: object, event: object) -> bool:  # noqa: N802 — Qt API
+        """Catch mouse-double-click + wheel + key events on the plot widget.
+
+        Using an event filter rather than subclassing PlotWidget keeps
+        the ChartPane self-contained — we don't need a third widget type
+        in the module just to attach a few overrides.
+        """
+        from PySide6.QtCore import QEvent  # noqa: PLC0415
+        from PySide6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent  # noqa: PLC0415
+
+        if obj is self._plot_widget and isinstance(event, QEvent):
+            etype = event.type()
+            if etype == QEvent.Type.MouseButtonDblClick and isinstance(event, QMouseEvent):
+                self._reset_to_default_view()
+                return True
+            if (
+                etype == QEvent.Type.Wheel
+                and isinstance(event, QWheelEvent)
+                and self._handle_wheel(event)
+            ):
+                return True
+            if (
+                etype == QEvent.Type.KeyPress
+                and isinstance(event, QKeyEvent)
+                and self._handle_key(event)
+            ):
+                return True
+        return super().eventFilter(obj, event)  # type: ignore[arg-type]
+
+    def _handle_wheel(self, event: object) -> bool:
+        """Default wheel zooms X-only; Cmd/Ctrl+wheel zooms Y-only.
+
+        Returning ``True`` consumes the event so pyqtgraph's default
+        (both-axis zoom) doesn't also fire.
+        """
+        from PySide6.QtGui import QWheelEvent  # noqa: PLC0415
+
+        if not isinstance(event, QWheelEvent):
+            return False
+        mods = event.modifiers()
+        # Qt.KeyboardModifier on macOS uses MetaModifier for Cmd; on
+        # Linux/Windows ControlModifier. Accept either as "Y-zoom".
+        y_zoom = bool(
+            mods & (Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ControlModifier)
+        )
+        # Per-notch zoom factor — same shape pyqtgraph uses internally.
+        delta = event.angleDelta().y()
+        if delta == 0:
+            return False
+        factor = 1.0 / (1.001**delta)  # >1 zooms out, <1 zooms in
+        vb = self.view_box
+        # Center the zoom on the mouse position so the bar under the
+        # cursor stays put — TradingView convention.
+        scene_pos = event.position()
+        view_pos = vb.mapSceneToView(self._plot_widget.mapToScene(scene_pos.toPoint()))
+        if y_zoom:
+            vb.scaleBy((1.0, factor), center=view_pos)
+        else:
+            vb.scaleBy((factor, 1.0), center=view_pos)
+        return True
+
+    def _handle_key(self, event: object) -> bool:
+        """Arrow-key navigation: ±1 bar, Shift+arrow ±10 bars."""
+        from PySide6.QtGui import QKeyEvent  # noqa: PLC0415
+
+        if not isinstance(event, QKeyEvent):
+            return False
+        key = event.key()
+        if key not in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            return False
+        step = 10 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 1
+        bar_spacing = (self._natural_body_width or 1.0) / 0.7
+        dx = bar_spacing * step
+        if key == Qt.Key.Key_Left:
+            dx = -dx
+        vb = self.view_box
+        (xmin, xmax), _ = vb.viewRange()
+        new_xmin = xmin + dx
+        new_xmax = xmax + dx
+        # Clamp to data bounds (with one-bar padding).
+        pad = self._natural_body_width or 1.0
+        if new_xmin < self._data_x_min - pad:
+            shift = (self._data_x_min - pad) - new_xmin
+            new_xmin += shift
+            new_xmax += shift
+        if new_xmax > self._data_x_max + pad:
+            shift = (self._data_x_max + pad) - new_xmax
+            new_xmin += shift
+            new_xmax += shift
+        vb.setXRange(new_xmin, new_xmax, padding=0.0)
+        return True
 
     # ─── Trade-Replay Mode (Phase 5c Part 2) ─────────────────────────
 

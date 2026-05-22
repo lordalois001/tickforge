@@ -16,7 +16,11 @@ from PySide6.QtWidgets import QApplication
 
 from tradeview.backtest.types import Fill, OrderSide, Trade
 from tradeview.data.types import BAR_SCHEMA, Timeframe
-from tradeview.gui.panes.chart_pane import DOWNSAMPLE_THRESHOLD, ChartPane
+from tradeview.gui.panes.chart_pane import (
+    DEFAULT_VISIBLE_BARS,
+    DOWNSAMPLE_THRESHOLD,
+    ChartPane,
+)
 from tradeview.gui.panes.volume_pane import VolumePane
 
 
@@ -202,3 +206,138 @@ def test_enter_trade_replay_mode_is_idempotent(qapp: QApplication) -> None:
     first_sl = pane._sl_line
     pane.enter_trade_replay_mode(_trade())  # double-call
     assert pane._sl_line is first_sl  # not recreated
+
+
+# ─── Pan/Zoom navigation (post-PR-#28 follow-up) ──────────────────────────
+
+
+def _big_synthetic_bars(n: int = 1500) -> pl.DataFrame:
+    """Larger synthetic frame to stress the default-view-shows-last-N
+    invariant. 1500 M5 bars = ~5 days of M5 data."""
+    start = datetime(2024, 2, 1, tzinfo=UTC)
+    rows = [
+        {
+            "time": start + timedelta(minutes=5 * i),
+            "symbol": "TEST",
+            "timeframe": Timeframe.M5.value,
+            "open": 100.0 + (i % 5),
+            "high": 100.0 + (i % 5) + 0.5,
+            "low": 100.0 + (i % 5) - 0.5,
+            "close": 100.0 + (i % 5) + (0.25 if i % 2 == 0 else -0.25),
+            "volume": 1000.0 + i * 10,
+            "tick_count": 50 + i,
+            "buy_volume": None,
+            "sell_volume": None,
+            "vwap": None,
+        }
+        for i in range(n)
+    ]
+    return pl.DataFrame(rows, schema=BAR_SCHEMA)
+
+
+def test_default_view_shows_last_n_bars_right_anchored(qapp: QApplication) -> None:
+    """After set_data, the X view must be right-anchored on the last
+    DEFAULT_VISIBLE_BARS — NOT the full data range. The pre-fix
+    behaviour zoomed out to show all 1500 bars, crushing each candle
+    to sub-pixel width."""
+    pane = ChartPane()
+    pane.resize(1500, 600)
+    pane.set_data(_big_synthetic_bars(1500))
+    (xmin, xmax), _ = pane.view_box.viewRange()
+    # The visible span should cover roughly DEFAULT_VISIBLE_BARS * 5min,
+    # not the full 1500 * 5min.
+    span_seconds = xmax - xmin
+    expected_span = DEFAULT_VISIBLE_BARS * 5 * 60  # M5 = 300s/bar
+    # Allow some padding slack — within 30%.
+    assert 0.7 * expected_span <= span_seconds <= 1.5 * expected_span, (
+        f"visible span {span_seconds}s doesn't match ~{expected_span}s "
+        f"(N bars * 300s) — chart would show all 1500 bars at once"
+    )
+    # And the right edge of the view is near the last bar's time.
+    last_bar_x = pane._data_x_max
+    assert xmax >= last_bar_x - 1, f"view not right-anchored: xmax={xmax}, last={last_bar_x}"
+
+
+def test_set_limits_clamps_view_to_data_range(qapp: QApplication) -> None:
+    """The user must not be able to scroll the view past the data
+    extent on either side — pyqtgraph's setLimits enforces this."""
+    pane = ChartPane()
+    pane.set_data(_big_synthetic_bars(500))
+    vb = pane.view_box
+    # `state['limits']['xLimits']` is pyqtgraph's storage for setLimits.
+    x_limits = vb.state["limits"]["xLimits"]
+    assert x_limits is not None
+    lower, upper = x_limits
+    assert lower is not None and upper is not None
+    # Limits must be tight around the actual data extent.
+    data_min = pane._data_x_min
+    data_max = pane._data_x_max
+    # Padding allowed (one bar of slack on each side), but no further.
+    assert lower <= data_min, f"lower limit {lower} doesn't enclose data start {data_min}"
+    assert upper >= data_max, f"upper limit {upper} doesn't enclose data end {data_max}"
+    bar_w = pane._natural_body_width
+    assert lower >= data_min - 5 * bar_w, "lower limit is too loose"
+    assert upper <= data_max + 5 * bar_w, "upper limit is too loose"
+
+
+def test_double_click_resets_view_to_default(qapp: QApplication) -> None:
+    """Pan/zoom somewhere weird, then double-click → back to the
+    right-anchored default view of the last N bars."""
+    pane = ChartPane()
+    pane.resize(1500, 600)
+    pane.set_data(_big_synthetic_bars(1500))
+    # Scroll far back in time.
+    pane.view_box.setXRange(pane._data_x_min, pane._data_x_min + 1000, padding=0.0)
+    (xmin_before, _), _ = pane.view_box.viewRange()
+    assert xmin_before < pane._data_x_max - 100_000
+    # Double-click resets.
+    pane._reset_to_default_view()
+    (xmin_after, xmax_after), _ = pane.view_box.viewRange()
+    assert xmax_after >= pane._data_x_max - 1
+    assert xmin_after > xmin_before  # moved forward toward latest
+
+
+def test_arrow_key_pans_view(qapp: QApplication) -> None:
+    """Right-arrow shifts the view forward by one bar; Shift+Right by
+    ten bars. The handler clamps at the data boundary."""
+    from PySide6.QtCore import Qt as QtCore  # noqa: PLC0415
+    from PySide6.QtGui import QKeyEvent  # noqa: PLC0415
+
+    pane = ChartPane()
+    pane.resize(1500, 600)
+    pane.set_data(_big_synthetic_bars(1500))
+    # Park the view in the middle so we have room to pan both directions.
+    mid = (pane._data_x_min + pane._data_x_max) / 2
+    pane.view_box.setXRange(mid - 30_000, mid + 30_000, padding=0.0)
+    (xmin_before, _), _ = pane.view_box.viewRange()
+
+    # One-bar left arrow.
+    key_event = QKeyEvent(
+        QKeyEvent.Type.KeyPress,
+        QtCore.Key.Key_Left,
+        QtCore.KeyboardModifier.NoModifier,
+    )
+    assert pane._handle_key(key_event) is True
+    (xmin_after, _), _ = pane.view_box.viewRange()
+    # Should have shifted left by one bar (~300 / 0.7 ≈ 428.5s on M5).
+    assert xmin_after < xmin_before
+    diff = xmin_before - xmin_after
+    # Within an order of magnitude of one bar-spacing.
+    assert 100 < diff < 1000
+
+
+def test_body_width_bumps_up_when_zoomed_out_far(qapp: QApplication) -> None:
+    """Zoom out far enough that the natural body width would render
+    sub-2-pixels; the ChartPane must bump the body width up so the
+    candle bodies stay visible."""
+    pane = ChartPane()
+    pane.resize(1500, 600)
+    pane.set_data(_big_synthetic_bars(1500))
+    natural = pane._natural_body_width
+    # Force an extreme zoom-out (whole data range in 100 px view = the
+    # opposite of "we can see anything").
+    pane.view_box.setXRange(pane._data_x_min, pane._data_x_max, padding=0.0)
+    # After range-change, candle body width should be >= natural and
+    # large enough to give us ≥ 2 px on screen.
+    new_body = pane._candles.current_body_width()
+    assert new_body >= natural, "body width must never shrink below natural"

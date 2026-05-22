@@ -7,6 +7,12 @@ candles into a `QPicture`, then blit it from `paint()`. That's the
 fastest path because the heavy work happens once per `set_data()`
 rather than once per repaint.
 
+The body width is recomputable independent of the OHLC data via
+:meth:`set_body_width` — the chart pane uses that to keep candle bodies
+visible (≥ 2 screen pixels) at any zoom level. Without this, an extreme
+zoom-out collapses every body to sub-pixel widths and the chart looks
+like a tangled mess of overlapping wicks.
+
 Theme colors come from `tradeview.gui.theme` exclusively — never a
 literal hex string. Bullish (close >= open) uses `colors.bullish`,
 bearish uses `colors.bearish`. The wick is the same colour as the
@@ -30,12 +36,12 @@ __all__ = ["CandlestickItem"]
 class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
     """Renders OHLC candles. Call `set_data(x, o, h, l, c)` once per
     data update — the geometry is cached as a `QPicture` until the next
-    call.
+    call. `set_body_width(width)` re-renders with a different body
+    width without re-supplying the OHLC arrays.
 
     `x` is the time-axis position of each candle, in seconds-since-epoch
-    (float). The candle width is the median gap between consecutive `x`
-    values multiplied by `body_width_ratio`, which keeps spacing right
-    for any timeframe without per-call tuning.
+    (float). The default body width is the median gap between consecutive
+    `x` values multiplied by ``body_width_ratio``.
     """
 
     def __init__(self, *, body_width_ratio: float = 0.7) -> None:
@@ -54,6 +60,13 @@ class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
         self._pen_bear = QPen(QColor(colors.bearish))
         self._pen_bull.setWidthF(1.0)
         self._pen_bear.setWidthF(1.0)
+        # Cached arrays for re-render under a new body width.
+        self._x: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+        self._o: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+        self._h: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+        self._l: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+        self._c: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+        self._current_width: float = 0.0
 
     # ─── public API ──────────────────────────────────────────────────
 
@@ -74,47 +87,37 @@ class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
         if not (open_.shape[0] == high.shape[0] == low.shape[0] == close.shape[0] == n):
             raise ValueError("CandlestickItem.set_data: array length mismatch")
 
-        self._picture = QPicture()
+        self._x = x
+        self._o = open_
+        self._h = high
+        self._l = low
+        self._c = close
         if n == 0:
+            self._picture = QPicture()
             self._bounds = QRectF()
+            self._current_width = 0.0
             self.update()
             self.informViewBoundsChanged()
             return
+        self._render(self._candle_width(x))
 
-        width = self._candle_width(x)
-        half = width / 2.0
-        painter = QPainter(self._picture)
-        try:
-            for i in range(n):
-                xi = float(x[i])
-                o = float(open_[i])
-                c = float(close[i])
-                h = float(high[i])
-                low_v = float(low[i])
-                if c >= o:
-                    painter.setPen(self._pen_bull)
-                    painter.setBrush(self._brush_bull)
-                else:
-                    painter.setPen(self._pen_bear)
-                    painter.setBrush(self._brush_bear)
-                # Wick.
-                painter.drawLine(QPointF(xi, low_v), QPointF(xi, h))
-                # Body. drawRect with negative height when open > close,
-                # so we always pass a positive rectangle.
-                body_top = max(o, c)
-                body_bottom = min(o, c)
-                painter.drawRect(QRectF(xi - half, body_bottom, width, body_top - body_bottom))
-        finally:
-            painter.end()
+    def set_body_width(self, width: float) -> None:
+        """Re-render the cached candles with a different body width.
 
-        self._bounds = QRectF(
-            float(x.min()) - half,
-            float(low.min()),
-            float(x.max() - x.min()) + width,
-            float(high.max() - low.min()),
-        )
-        self.update()
-        self.informViewBoundsChanged()
+        Used by ``ChartPane`` to enforce a minimum screen-pixel width
+        when zoomed far out. Callers pass *data-unit* widths (seconds
+        on the chart's X axis); the chart pane handles the screen-
+        pixel ↔ data-unit conversion via ``viewPixelSize``.
+        """
+        if self._x.shape[0] == 0 or width <= 0:
+            return
+        if abs(width - self._current_width) < 1e-9:
+            return  # no-op
+        self._render(width)
+
+    def current_body_width(self) -> float:
+        """Width of each candle body in data units (seconds)."""
+        return self._current_width
 
     # ─── GraphicsObject overrides ────────────────────────────────────
 
@@ -135,3 +138,39 @@ class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
             return 1.0
         diffs = np.diff(x)
         return float(np.median(diffs)) * self._ratio
+
+    def _render(self, width: float) -> None:
+        """Build the QPicture from the cached arrays + the given width."""
+        n = self._x.shape[0]
+        half = width / 2.0
+        self._current_width = width
+        self._picture = QPicture()
+        painter = QPainter(self._picture)
+        try:
+            for i in range(n):
+                xi = float(self._x[i])
+                o = float(self._o[i])
+                c = float(self._c[i])
+                h = float(self._h[i])
+                low_v = float(self._l[i])
+                if c >= o:
+                    painter.setPen(self._pen_bull)
+                    painter.setBrush(self._brush_bull)
+                else:
+                    painter.setPen(self._pen_bear)
+                    painter.setBrush(self._brush_bear)
+                painter.drawLine(QPointF(xi, low_v), QPointF(xi, h))
+                body_top = max(o, c)
+                body_bottom = min(o, c)
+                painter.drawRect(QRectF(xi - half, body_bottom, width, body_top - body_bottom))
+        finally:
+            painter.end()
+
+        self._bounds = QRectF(
+            float(self._x.min()) - half,
+            float(self._l.min()),
+            float(self._x.max() - self._x.min()) + width,
+            float(self._h.max() - self._l.min()),
+        )
+        self.update()
+        self.informViewBoundsChanged()
