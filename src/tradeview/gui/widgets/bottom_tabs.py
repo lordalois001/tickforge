@@ -18,7 +18,7 @@ Public surface:
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from tradeview.gui.theme import colors, fonts
@@ -82,3 +82,19 @@ class BottomTabs(QTabWidget):
         text = self.tabText(index)
         if text:
             self.tabChanged.emit(text)
+
+    # QTabWidget's default minimumSizeHint is the max of all its tab
+    # pages' minimumSizeHints — OptimizerTab in particular reports
+    # ~535 px, which forces the outer splitter to give bottom-tabs a
+    # 569 px floor and prevents the user from dragging the splitter
+    # to a smaller bottom panel. We override both hints to small
+    # fixed values so the splitter is free to allocate whatever the
+    # user wants; tab contents that don't fit will be clipped by
+    # the tab body (callers that need scroll-on-overflow should wrap
+    # their content in a QScrollArea — see _mount_phase5_tabs).
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt API
+        return QSize(0, 60)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 — Qt API
+        base = super().sizeHint()
+        return QSize(base.width(), 200)

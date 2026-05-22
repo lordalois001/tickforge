@@ -88,39 +88,76 @@ def test_show_no_data_pushes_message_through_bridge(qapp: QApplication) -> None:
 
 
 def test_chart_view_has_min_height_so_candles_render(qapp: QApplication) -> None:
-    """Regression for the post-Phase-5c layout fix: the chart view
-    must enforce a minimumHeight so the splitter can't crush it to a
-    few pixels. Carried over from the old ChartPane invariant."""
+    """The chart view enforces a small but non-trivial minimumHeight
+    so a fat-fingered splitter drag can't crush it to a few pixels.
+    The minimum is intentionally permissive (~120 px) so the user can
+    still pull the bottom panel up to ~70% of the window when editing
+    a long strategy-parameter form."""
     win = MainWindow()
-    assert win.chart_view.minimumHeight() >= 400
+    assert 80 <= win.chart_view.minimumHeight() <= 200
     win.close()
 
 
-def test_outer_splitter_chart_stack_meets_minimum_on_show(qapp: QApplication) -> None:
-    """Regression for the layout fix: with clean QSettings + a normal-
-    sized window the chart-stack must clear the chart-view minimum
-    height after show."""
+def test_outer_splitter_chart_stack_dominates_on_default_show(qapp: QApplication) -> None:
+    """With clean QSettings the chart-stack starts noticeably taller
+    than the bottom-tabs panel (the ~70/30 default). After the
+    user-resizable refactor we no longer assert an absolute pixel
+    bound for the bottom panel — only that the chart is dominant by
+    default. The user can still drag either direction freely."""
     win = MainWindow()
     win.resize(1400, 900)
     win.show()
     qapp.processEvents()
     try:
-        assert win.chart_view.height() >= 400, (
-            f"chart-view got only {win.chart_view.height()}px — would be unusable"
+        chart_h = win.chart_view.height()
+        bottom_h = win.bottom_tabs.height()
+        assert chart_h > bottom_h, (
+            f"chart-stack ({chart_h}px) must dominate bottom-tabs ({bottom_h}px) by default"
         )
-        # Bottom-tabs respects its cap so it doesn't grow to eat the
-        # whole window when the user has a tall monitor.
-        assert win.bottom_tabs.height() <= 400
+        # And the chart still has enough room for actual candles.
+        assert chart_h >= 300, f"chart-view got only {chart_h}px — would be unusable"
     finally:
         win.close()
 
 
-def test_bottom_tabs_max_height_caps_dominant_sizehint(qapp: QApplication) -> None:
-    """Regression for BUG B: BottomTabs (esp. OptimizerTab) has a huge
-    natural sizeHint that crushed the chart-stack. A maximumHeight cap
-    keeps the outer splitter's 70/30 honest at every window size."""
+def test_user_can_drag_bottom_tabs_past_the_old_cap(qapp: QApplication) -> None:
+    """Pulling the bottom panel up past the old 400 px cap must
+    succeed. Before the resize fix, `bottom_tabs.setMaximumHeight(400)`
+    snapped it back to 400 — the user could never reveal the full
+    Strategy-Tester form (Symbol/TF/Start/End/Strategy + Parameters +
+    Run). We simulate the splitter drag and assert the bottom panel
+    settles well above 400 px."""
+    _wipe_main_window_settings()
     win = MainWindow()
-    assert win.bottom_tabs.maximumHeight() <= 400
+    win.resize(1400, 900)
+    win.show()
+    qapp.processEvents()
+    try:
+        total = sum(win._outer_splitter.sizes())  # type: ignore[attr-defined]
+        # Aim for ~60 % bottom. Qt may clamp to widget sizeHints, but
+        # the result must clear the old 400 px cap.
+        target_chart = int(total * 0.4)
+        target_bottom = total - target_chart
+        win._outer_splitter.setSizes([target_chart, target_bottom])  # type: ignore[attr-defined]
+        qapp.processEvents()
+        sizes = win._outer_splitter.sizes()  # type: ignore[attr-defined]
+        assert sizes[1] > 400, (
+            f"bottom-tabs got only {sizes[1]}px after a drag past the old "
+            f"400 px cap — user-resize is still being blocked"
+        )
+    finally:
+        win.close()
+
+
+def test_bottom_tabs_is_freely_resizable(qapp: QApplication) -> None:
+    """Regression for the post-lightweight-charts layout bug: bottom-
+    tabs no longer carries a maximumHeight cap. Without this, the
+    user couldn't drag the splitter up to see the full Strategy-Tester
+    form (Symbol/TF/Start/End/Strategy + Parameters + Run)."""
+    win = MainWindow()
+    # No cap = Qt's QWIDGETSIZE_MAX (16_777_215). Any value far above
+    # the cap we used to set (400) proves the constraint was removed.
+    assert win.bottom_tabs.maximumHeight() > 10_000
     win.close()
 
 

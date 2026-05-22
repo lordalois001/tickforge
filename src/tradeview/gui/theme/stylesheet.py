@@ -259,11 +259,18 @@ def build_stylesheet() -> str:
     }}
 
     /* ─── Splitters ─────────────────────────────────────────────── */
+    /* Handle width was 1 px which was effectively un-grabbable; 4 px
+       gives a usable hit target while staying subtle, and the hover
+       state brightens to accent-blue so the user can see the
+       interactive zone before clicking. */
     QSplitter::handle {{
         background-color: {c.border_subtle};
     }}
-    QSplitter::handle:horizontal {{ width: 1px; }}
-    QSplitter::handle:vertical {{ height: 1px; }}
+    QSplitter::handle:hover {{
+        background-color: {c.accent_primary};
+    }}
+    QSplitter::handle:horizontal {{ width: 4px; }}
+    QSplitter::handle:vertical {{ height: 4px; }}
 
     /* ─── GroupBox ──────────────────────────────────────────────── */
     QGroupBox {{
