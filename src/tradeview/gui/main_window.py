@@ -785,7 +785,24 @@ class MainWindow(QMainWindow):
             self.oscillator_pane.setVisible(False)
             self._splitter.setSizes([580, 140, 280, 0])
 
-        # Output-tab data.
+        # Bind to the replay controller FIRST. The controller's `load()`
+        # fires an initial `tickChanged(0)` which routes to
+        # `_on_replay_tick(0)` → `metrics_view.set_replay_position(t0)`
+        # → both Output widgets filter their data to time = first bar.
+        # If we populate the Output widgets BEFORE this, that initial
+        # tick wipes them back to an "empty view" because every trade
+        # exits *after* the first primary-TF bar.
+        #
+        # Order matters: replay.load() → load_result() / load_trades()
+        # leaves the Output tab showing the FULL backtest result on
+        # entry. The user sees metrics + the entire trade list straight
+        # away; scrubbing the replay slider then re-filters via
+        # `_on_replay_tick`.
+        self.replay_controller.load(result=result, bars=self._replay_bars)
+
+        # Output-tab data (populated AFTER replay.load so the initial
+        # `tickChanged(0)` doesn't filter everything away — see comment
+        # above).
         self.metrics_view.load_result(
             equity_curve=result.equity_curve,
             trades=result.trades,
@@ -793,16 +810,19 @@ class MainWindow(QMainWindow):
         )
         self.trade_list_view.load_trades(result.trades)
 
-        # Bind to the replay controller — fires `loaded` and an initial
-        # `tickChanged(0)` which we route to all the bound surfaces.
-        self.replay_controller.load(result=result, bars=self._replay_bars)
-
         n_trades = len(result.trades)
         final_pnl = result.final_cash - 100_000.0
         sign = "+" if final_pnl >= 0 else "-"
         self.strategy_tester_tab.set_run_state(
             RunState.DONE,
             f"{n_trades} trades, {sign}${abs(final_pnl):,.2f}",
+        )
+        _log.info(
+            "backtest.run.finished",
+            n_trades=n_trades,
+            final_cash=result.final_cash,
+            metrics_rendered=True,
+            trade_list_rows=self.trade_list_view._table.rowCount(),
         )
 
     def _on_run_failed(self, message: str) -> None:
