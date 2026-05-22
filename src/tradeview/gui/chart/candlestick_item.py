@@ -54,12 +54,19 @@ class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
         self._picture: QPicture = QPicture()
         self._bounds = QRectF()
         # Pre-build brushes / pens so paint() doesn't allocate.
+        # Pens are **cosmetic** (1 screen pixel regardless of zoom). Without
+        # this the wick + body-outline pen widths get scaled by the view
+        # transform — a 1.0-data-unit-wide line at typical M5 zooms is
+        # ~0.07 screen pixels, i.e. invisible. The reference TradingView
+        # look requires hairline wicks at every zoom level.
         self._brush_bull = QBrush(QColor(colors.bullish))
         self._brush_bear = QBrush(QColor(colors.bearish))
         self._pen_bull = QPen(QColor(colors.bullish))
         self._pen_bear = QPen(QColor(colors.bearish))
         self._pen_bull.setWidthF(1.0)
         self._pen_bear.setWidthF(1.0)
+        self._pen_bull.setCosmetic(True)
+        self._pen_bear.setCosmetic(True)
         # Cached arrays for re-render under a new body width.
         self._x: NDArray[np.float64] = np.empty(0, dtype=np.float64)
         self._o: NDArray[np.float64] = np.empty(0, dtype=np.float64)
@@ -162,7 +169,17 @@ class CandlestickItem(pg.GraphicsObject):  # type: ignore[misc]
                 painter.drawLine(QPointF(xi, low_v), QPointF(xi, h))
                 body_top = max(o, c)
                 body_bottom = min(o, c)
-                painter.drawRect(QRectF(xi - half, body_bottom, width, body_top - body_bottom))
+                if body_top == body_bottom:
+                    # Doji: open == close. A zero-height rect is
+                    # invisible; draw a 1-screen-pixel horizontal line
+                    # at the doji price instead. The cosmetic pen keeps
+                    # it visible at any zoom.
+                    painter.drawLine(
+                        QPointF(xi - half, body_top),
+                        QPointF(xi + half, body_top),
+                    )
+                else:
+                    painter.drawRect(QRectF(xi - half, body_bottom, width, body_top - body_bottom))
         finally:
             painter.end()
 
