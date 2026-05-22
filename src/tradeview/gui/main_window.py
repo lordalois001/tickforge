@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QScrollArea,
     QSplitter,
     QStatusBar,
     QVBoxLayout,
@@ -217,14 +218,13 @@ class MainWindow(QMainWindow):
         # Bottom tabs sit under the chart-stack via an outer vertical
         # splitter. 70/30 default — gives the chart the room it needs
         # for candle visibility while still leaving the bottom-tab
-        # area usable. The bottom-tabs' own widgets have large natural
-        # sizeHints (OptimizerTab in particular); without an explicit
-        # maximumHeight they dominate the splitter and crush the
-        # chart-stack. Cap the bottom-tabs at a fixed maximum so the
-        # 70/30 ratio actually holds at every window size, and the
-        # user can resize freely via the splitter handle.
+        # area usable. No max-height cap: the user must be able to
+        # drag the splitter freely (TradingView-style) when editing
+        # long strategy-parameter forms in the Strategy-Tester tab.
+        # The default sizes + stretch factors below keep the 70/30
+        # ratio honest at startup despite OptimizerTab's large
+        # sizeHint.
         self.bottom_tabs = BottomTabs()
-        self.bottom_tabs.setMaximumHeight(400)
         chart_and_controls = QWidget(self)
         cc_layout = QVBoxLayout(chart_and_controls)
         cc_layout.setContentsMargins(0, 0, 0, 0)
@@ -369,6 +369,61 @@ class MainWindow(QMainWindow):
         self._scheduled_initial_load = True
         self._populate_strategies()
         self._populate_symbols()
+
+    def showEvent(self, event: object) -> None:  # noqa: N802 — Qt API
+        """Anchor the outer-splitter ratio on first show.
+
+        Two cases land here on first paint:
+
+        * Clean QSettings → restore the intended 70/30 default. The
+          constructor's `setSizes([700, 300])` gets overridden during
+          Qt's initial layout pass because the splitter biases toward
+          children's sizeHints; we re-assert post-show when the splitter
+          has a real total to allocate.
+        * Saved state where a prior session left the chart-stack
+          crushed to < 100 px → defensive override back to 70/30. This
+          was applied inside `_restore_geometry` before, but pre-show
+          the splitter has no real geometry so the override got
+          clamped to child minimums and produced a useless result.
+
+        Both paths only run on the first show so subsequent
+        `setVisible(True)` calls (e.g. from un-collapsing the bottom
+        panel) don't fight the user's drag.
+        """
+        super().showEvent(event)  # type: ignore[misc]
+        if not getattr(self, "_initial_splitter_applied", False):
+            self._initial_splitter_applied = True
+            # Defer one event-loop tick so the splitter has finished
+            # its post-show layout pass before we read the sizes.
+            from PySide6.QtCore import QTimer  # noqa: PLC0415
+
+            QTimer.singleShot(0, self._anchor_initial_splitter_sizes)
+
+    def _anchor_initial_splitter_sizes(self) -> None:
+        """Apply the 70/30 outer-splitter default on first show, or
+        recover from a saved state where the chart-stack got crushed.
+
+        Clean QSettings → restore the intended 70/30 ratio (the
+        constructor's `setSizes([700, 300])` gets overridden during
+        Qt's initial layout pass because the splitter biases toward
+        sizeHints).
+
+        Saved state with chart-stack < 30 % of total → defensive
+        recovery, same ratio. We check the ratio rather than an
+        absolute pixel floor because Qt clamps chart-stack to
+        `chart_view.minimumHeight()` (120 px) before we ever see it,
+        so an absolute `< 100` check would never fire.
+        """
+        sizes = self._outer_splitter.sizes()
+        if len(sizes) < 2:
+            return
+        total = sum(sizes) or 1000
+        has_saved = self._settings().value("MainWindow/outer_splitter") is not None
+        chart_ratio = sizes[0] / total if total else 0.0
+        needs_default = not has_saved
+        needs_recovery = has_saved and chart_ratio < 0.3
+        if needs_default or needs_recovery:
+            self._outer_splitter.setSizes([int(total * 0.7), int(total * 0.3)])
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt API
         self._save_geometry()
@@ -573,9 +628,17 @@ class MainWindow(QMainWindow):
     # ─── Phase 5: backtest + replay ──────────────────────────────────
 
     def _mount_phase5_tabs(self) -> None:
-        """Drop Strategy-Tester / Output content into their tab slots."""
-        # The BottomTabs widget exposes empty `tab_widgets[name]` slots.
-        # Replace the placeholder body with our real widgets.
+        """Drop Strategy-Tester / Output content into their tab slots.
+
+        Each real tab body is wrapped in a QScrollArea so when the
+        user drags the outer splitter small, the tab content (e.g.
+        the Strategy-Tester form, or the OptimizerTab's tall table +
+        controls) becomes scrollable instead of being clipped or
+        forcing the splitter to allocate a large minimum to bottom-
+        tabs. The scroll area uses `setWidgetResizable(True)` so the
+        content still expands to fill the body when the user pulls
+        the splitter wide.
+        """
         slots = self.bottom_tabs.tab_widgets
         for name, content in (
             ("Strategy Tester", self.strategy_tester_tab),
@@ -598,7 +661,13 @@ class MainWindow(QMainWindow):
                 w = item.widget() if item is not None else None
                 if w is not None:
                     w.deleteLater()
-            layout.addWidget(content)
+            scroll = QScrollArea(placeholder)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            scroll.setWidget(content)
+            layout.addWidget(scroll)
 
     def _build_output_tab(self) -> QWidget:
         container = QWidget(self)
@@ -964,14 +1033,10 @@ class MainWindow(QMainWindow):
         outer_state = s.value("MainWindow/outer_splitter")
         if outer_state is not None:
             self._outer_splitter.restoreState(outer_state)
-            # Defensive: a prior interactive session may have left the
-            # chart-stack collapsed to a tiny height (e.g. < 300 px). If
-            # we restored that, override back to the 70/30 default so
-            # the chart pane isn't crushed on startup.
-            sizes = self._outer_splitter.sizes()
-            if len(sizes) >= 2 and sizes[0] < 300:
-                total = sum(sizes) or 1000
-                self._outer_splitter.setSizes([int(total * 0.7), int(total * 0.3)])
+            # Defensive override happens in `showEvent`, not here: pre-
+            # show the splitter has no real geometry yet, so any
+            # `setSizes` we attempt now gets clamped by child minimums
+            # and the override produces a useless result.
         # Restore the panel-collapse flags last so we don't fight the
         # restored splitter state. False is the default when the key
         # is missing — QSettings.value returns string "true"/"false"

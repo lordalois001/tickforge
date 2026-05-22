@@ -83,10 +83,11 @@ class ChartView(QWidget):
         with resources.as_file(html_path) as concrete:
             self._web_view.setUrl(QUrl.fromLocalFile(str(concrete)))
 
-        # Chart-pane minimum-height invariant carried over from the
-        # post-Phase-5c layout fixes — bottom-tabs cannot crush the
-        # chart-stack below this in the outer splitter.
-        self.setMinimumHeight(400)
+        # Chart-pane minimum-height — small enough that the user can
+        # pull the bottom panel up to ~70% of the window (needed to
+        # edit long strategy-parameter forms), big enough that a fat-
+        # fingered drag can't reduce the chart to a few pixels.
+        self.setMinimumHeight(120)
 
         layout = QStackedLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
