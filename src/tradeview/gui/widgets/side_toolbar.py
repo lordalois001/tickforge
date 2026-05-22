@@ -8,7 +8,7 @@ buttons are checkable and grouped exclusively so the active one shows
 the accent highlight on its left edge (set via the `active="true"`
 dynamic property which the global stylesheet picks up).
 
-In Phase 4 the entries are scaffolding only — clicking opens a stub
+As of Phase 5c the entries are still scaffolding — clicking opens a stub
 `QMessageBox` naming the phase the real panel ships in. The side
 toolbar's *layout*, *spacing*, and *active-state styling* are the
 contract this widget locks in; the panels themselves slot in later.
@@ -43,12 +43,43 @@ __all__ = ["SideToolbar", "SideToolbarEntry"]
 # Tuple drives both the visual order and the entry ids that show up on
 # `entryActivated`. Keep this list small — the side rail is the
 # top-level navigation, not a Swiss-Army knife.
+#
+# The fourth field is the stub message shown when the side-panel for
+# this entry hasn't been built yet. It was previously a bare phase
+# label ("Phase 5") that drifted out-of-sync each time a phase landed
+# without actually delivering the side-panel for these entries (Phase 5
+# shipped Strategy-Tester as a *bottom-tab*, Phase 5b shipped Optimizer
+# as a *bottom-tab*, etc.). Putting the full message in the tuple makes
+# the source of truth explicit and immune to renumberings.
 _ENTRIES: tuple[tuple[str, str, str, str], ...] = (
-    # (entry_id, mdi-icon-name, tooltip, planned-phase)
-    ("strategies", "mdi.code-tags", "Strategy Library", "Phase 5"),
-    ("indicators", "mdi.chart-bell-curve-cumulative", "Indicators", "Phase 5"),
-    ("configurations", "mdi.folder-cog-outline", "Backtest Configurations", "Phase 5b"),
-    ("regime_detectors", "mdi.chart-timeline-variant", "Regime Detectors", "Phase 5d"),
+    # (entry_id, mdi-icon-name, tooltip, stub_message)
+    (
+        "strategies",
+        "mdi.code-tags",
+        "Strategy Library",
+        "Strategy Library — currently available as the Strategy Tester "
+        "bottom-tab. Dedicated side panel planned for Phase 8.",
+    ),
+    (
+        "indicators",
+        "mdi.chart-bell-curve-cumulative",
+        "Indicators",
+        "Indicators — currently configured via Strategy code. Dedicated "
+        "browser planned for Phase 8.",
+    ),
+    (
+        "configurations",
+        "mdi.folder-cog-outline",
+        "Backtest Configurations",
+        "Backtest Configurations — currently the Optimizer bottom-tab. "
+        "Saved templates planned for Phase 5e.",
+    ),
+    (
+        "regime_detectors",
+        "mdi.chart-timeline-variant",
+        "Regime Detectors",
+        "Regime Detectors — coming in Phase 5e.",
+    ),
 )
 
 
@@ -56,15 +87,15 @@ class SideToolbarEntry:
     """A single icon button. Public so callers can subclass behaviour
     later, but the public API today is just `id` and `button`."""
 
-    __slots__ = ("button", "id", "planned_phase", "tooltip")
+    __slots__ = ("button", "id", "stub_message", "tooltip")
 
     def __init__(
-        self, *, entry_id: str, button: QToolButton, tooltip: str, planned_phase: str
+        self, *, entry_id: str, button: QToolButton, tooltip: str, stub_message: str
     ) -> None:
         self.id = entry_id
         self.button = button
         self.tooltip = tooltip
-        self.planned_phase = planned_phase
+        self.stub_message = stub_message
 
 
 class SideToolbar(QToolBar):
@@ -94,12 +125,15 @@ class SideToolbar(QToolBar):
         self._group.setExclusive(True)
         self._group.buttonClicked.connect(self._on_nav_clicked)
 
-        for entry_id, icon_name, tooltip, phase in _ENTRIES:
+        for entry_id, icon_name, tooltip, stub_message in _ENTRIES:
             btn = self._make_nav_button(entry_id, icon_name, tooltip)
             self._group.addButton(btn)
             self.addWidget(btn)
             self.entries[entry_id] = SideToolbarEntry(
-                entry_id=entry_id, button=btn, tooltip=tooltip, planned_phase=phase
+                entry_id=entry_id,
+                button=btn,
+                tooltip=tooltip,
+                stub_message=stub_message,
             )
 
         # Spacer pushes the Settings button to the bottom.
@@ -139,7 +173,7 @@ class SideToolbar(QToolBar):
 
     def stub_handler(self, message_box_owner: QWidget | None = None) -> Callable[[str], None]:
         """Return a handler suitable for `entryActivated.connect(...)`
-        that pops a "Coming in <phase>" QMessageBox per entry.
+        that pops the entry's ``stub_message`` in a QMessageBox.
 
         Decoupled from the toolbar itself so the host (MainWindow) can
         substitute real panel-opening later without touching this
@@ -152,7 +186,7 @@ class SideToolbar(QToolBar):
             QMessageBox.information(
                 message_box_owner or self,
                 entry.tooltip,
-                f"{entry.tooltip} — coming in {entry.planned_phase}.",
+                entry.stub_message,
             )
 
         return _handle
