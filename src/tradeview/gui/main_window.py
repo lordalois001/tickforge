@@ -775,7 +775,6 @@ class MainWindow(QMainWindow):
             self.replay_controller.pause()
 
         self.chart_pane.enter_trade_replay_mode(trade)
-        self.replay_controls.set_trade_replay_mode(True)
 
         # Pin the chart view to the trade window so the forming bar
         # grows visibly to the right (rather than the X axis collapsing
@@ -794,6 +793,18 @@ class MainWindow(QMainWindow):
             y_min=min(prices),
             y_max=max(prices),
         )
+
+        # Pre-seed the SL/TP lines with the *initial* history values so
+        # the user sees the bracket the moment they enter trade-replay,
+        # even though the controller's first tickChanged is at idx 0 —
+        # which is before trade.entry.time (the window leads the entry
+        # by `lead`), so the controller wouldn't emit slLevelChanged
+        # until the playhead crosses entry. Without this preview the
+        # chart looks bracket-less until ~lead seconds into playback.
+        if sl_history:
+            self.chart_pane.set_replay_sl_level(sl_history[0][1])
+        if tp_history:
+            self.chart_pane.set_replay_tp_level(tp_history[0][1])
 
         cfg = TradeReplayConfig(
             trade=trade,
@@ -816,8 +827,14 @@ class MainWindow(QMainWindow):
         ctrl.tpLevelChanged.connect(self._on_trade_replay_tp_changed)
         ctrl.tickChanged.connect(self._on_trade_replay_tick)
         ctrl.set_speed(ReplaySpeed.TEN)
-        ctrl.load(cfg)
+        # Publish the controller BEFORE load() so the slots fired during
+        # `load()` (formingBarChanged, slLevelChanged, tickChanged) see
+        # `self._trade_replay_controller is not None` — without this the
+        # initial chart-pane refresh is silently dropped and the chart
+        # keeps showing the pre-replay candle set.
         self._trade_replay_controller = ctrl
+        self.replay_controls.set_trade_replay_mode(True, trade_ctrl=ctrl)
+        ctrl.load(cfg)
         if autoplay:
             ctrl.play()
 
@@ -1130,16 +1147,14 @@ def _extract_sl_tp_history(
 ) -> tuple[list[tuple[datetime, float]], list[tuple[datetime, float]]]:
     """Pull the SL / TP timelines for ``trade`` out of the run's event log.
 
-    For each ``ORDER_SL_TP_UPDATED`` event whose ``parent_id`` matches
-    ``trade.entry.order_id``:
-
-    * Append ``(event.time, new_price)`` to the SL or TP list (per ``kind``).
-    * The **first** matching event additionally seeds the list with
-      ``(trade.entry.time, event.data["old"])`` so callers see the
-      initial bracket value at submit-time. Without this seed, a strategy
-      that never modifies leaves both lists empty — we accept that
-      because we can't recover the bracket-submit price from the event
-      log alone today (the ORDER_PLACED event is Issue #6).
+    Seeds from the ``BRACKET_SUBMITTED`` event whose ``parent_id`` matches
+    ``trade.entry.order_id`` (initial SL = ``stop_price``, initial TP =
+    ``target_price``). Then appends each ``ORDER_SL_TP_UPDATED`` for the
+    same parent in chronological order. The bracket-submit event is the
+    primary seed because that's the actual submit-time value; the
+    fallback ``modify.old`` only kicks in if no ``BRACKET_SUBMITTED``
+    event is present (e.g. brackets placed before this event type
+    existed).
 
     Returns ``(sl_history, tp_history)`` sorted ascending by time.
     """
@@ -1148,6 +1163,15 @@ def _extract_sl_tp_history(
     parent_id = trade.entry.order_id
 
     for event in event_log:
+        if (
+            event.type is EventType.BRACKET_SUBMITTED
+            and int(event.data.get("parent_id", -1)) == parent_id
+        ):
+            if not sl_history:
+                sl_history.append((event.time, float(event.data["stop_price"])))
+            if not tp_history:
+                tp_history.append((event.time, float(event.data["target_price"])))
+            continue
         if event.type is not EventType.ORDER_SL_TP_UPDATED:
             continue
         if int(event.data.get("parent_id", -1)) != parent_id:

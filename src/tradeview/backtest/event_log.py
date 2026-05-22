@@ -41,6 +41,7 @@ class EventType(StrEnum):
     ORDER_FILLED = "order_filled"
     ORDER_CANCELLED = "order_cancelled"
     ORDER_SL_TP_UPDATED = "order_sl_tp_updated"
+    BRACKET_SUBMITTED = "bracket_submitted"
     INDICATOR_VALUE = "indicator_value"
     STRATEGY_LOG = "strategy_log"
 
@@ -106,6 +107,9 @@ class EventLog:
 
     def order_sl_tp_updated(self, time: datetime, data: dict[str, Any]) -> None:
         self.append(Event(time=time, type=EventType.ORDER_SL_TP_UPDATED, data=data))
+
+    def bracket_submitted(self, time: datetime, data: dict[str, Any]) -> None:
+        self.append(Event(time=time, type=EventType.BRACKET_SUBMITTED, data=data))
 
     def indicator_value(self, time: datetime, data: dict[str, Any]) -> None:
         self.append(Event(time=time, type=EventType.INDICATOR_VALUE, data=data))

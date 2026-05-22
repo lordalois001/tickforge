@@ -284,6 +284,30 @@ def test_sl_history_with_future_first_entry_emits_nothing_at_load(qapp: object) 
     assert sl_signals == [(95.0, _t(30))]
 
 
+# ─── ms-per-tick override ──────────────────────────────────────────────────
+
+
+def test_ms_per_tick_overrides_enum_pacing(qapp: object) -> None:
+    c = TradeReplayController()
+    c.load(_config())
+    # Default speed = ONE = 1000ms / 1 bar.
+    assert c.ms_per_tick is None
+    c.set_ms_per_tick(250)
+    assert c.ms_per_tick == 250
+    # `_bars_per_tick` collapses to 1 in stepless mode regardless of enum.
+    c.set_speed(ReplaySpeed.HUNDRED)  # enum bars_per_tick=16
+    # set_speed resets ms override.
+    assert c.ms_per_tick is None
+
+
+def test_ms_per_tick_clamps_to_range(qapp: object) -> None:
+    c = TradeReplayController()
+    c.set_ms_per_tick(1)  # below 16
+    assert c.ms_per_tick == 16
+    c.set_ms_per_tick(10_000)  # above 5000
+    assert c.ms_per_tick == 5000
+
+
 # ─── play / pause / stop ───────────────────────────────────────────────────
 
 

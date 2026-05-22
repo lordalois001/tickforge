@@ -122,6 +122,11 @@ class TradeReplayController(QObject):
         # reset to.
         self._pushed_up_to: int = -1
         self._speed: ReplaySpeed = ReplaySpeed.ONE
+        # `_ms_per_tick` overrides the speed-enum's interval when not
+        # None — gives the GUI a stepless slider over the play rate
+        # without having to enumerate ReplaySpeed values. The two are
+        # mutually exclusive (whichever was set last wins).
+        self._ms_per_tick: int | None = None
         self._playing: bool = False
 
         # Latest SL / TP values pushed via signals; None means "no value
@@ -202,7 +207,7 @@ class TradeReplayController(QObject):
             # forming-bar state).
             self._rewind_to(0)
         self._playing = True
-        self._timer.start(self._speed.interval_ms)
+        self._timer.start(self._effective_interval_ms())
         self.playStateChanged.emit(True)
 
     def pause(self) -> None:
@@ -247,12 +252,43 @@ class TradeReplayController(QObject):
             self._rewind_to(new_idx)
 
     def set_speed(self, speed: ReplaySpeed) -> None:
-        if speed is self._speed:
+        if speed is self._speed and self._ms_per_tick is None:
             return
         self._speed = speed
+        self._ms_per_tick = None
         if self._playing:
             self._timer.stop()
-            self._timer.start(speed.interval_ms)
+            self._timer.start(self._effective_interval_ms())
+
+    def set_ms_per_tick(self, ms: int) -> None:
+        """Override the play-rate with an explicit ms-per-tick value.
+
+        Clamped to [16, 5000] — 16 ms keeps the redraw budget at ~60 Hz,
+        5000 ms (5 s/tick) is slower than any sensible UI speed-slider
+        bottom. Calling :meth:`set_speed` resets to enum-based pacing.
+        """
+        clamped = max(16, min(5000, ms))
+        if self._ms_per_tick == clamped:
+            return
+        self._ms_per_tick = clamped
+        if self._playing:
+            self._timer.stop()
+            self._timer.start(self._effective_interval_ms())
+
+    @property
+    def ms_per_tick(self) -> int | None:
+        return self._ms_per_tick
+
+    def _effective_interval_ms(self) -> int:
+        return self._ms_per_tick if self._ms_per_tick is not None else self._speed.interval_ms
+
+    def _bars_per_tick(self) -> int:
+        # With a custom ms-per-tick the user expects "1 bar per tick" —
+        # the speed-enum's bars_per_tick (≥1 only for HUNDRED/MAX) is
+        # ignored.
+        if self._ms_per_tick is not None:
+            return 1
+        return self._speed.bars_per_tick
 
     # ─── internal ────────────────────────────────────────────────────────
 
@@ -263,7 +299,7 @@ class TradeReplayController(QObject):
         if end < 0:
             self._timer.stop()
             return
-        new_idx = self._idx + self._speed.bars_per_tick
+        new_idx = self._idx + self._bars_per_tick()
         if new_idx >= end:
             self._advance_to(end)
             self._timer.stop()

@@ -146,6 +146,20 @@ für jeden 1s-Bar:
 - **Phase-2-Vereinfachung: infinite Leverage.** Keine Margin-Checks. Eine echte `RiskEngine` mit Margin / Reg-T / Daily-Loss-Limits landet in **Phase 7** vor jedem Live-Trading.
 - Vollständige Backtest-Semantik (Order-Matching, Bracket-OCO, Gap-Through, Konflikte): siehe `docs/backtest-semantics.md`. Diese Datei ist Single Source of Truth — Code-Änderungen, die Semantik berühren, müssen sie aktualisieren.
 
+### Visuelle Features = visuelles Verifikat
+
+Wenn der User-Use-Case ein **sichtbares Resultat** verlangt (UI, Chart, Visualisierung), gilt: das Feature ist erst fertig wenn der bestellte Zustand auf einem Screenshot oder im laufenden System nachweisbar gerendert wird. Unit-Tests die nur API-Calls oder interne State-Mutation verifizieren reichen **nicht** — sie können "no-op rendering" verstecken (Linie wird gesetzt aber außerhalb des sichtbaren View-Range; Candles werden gezeichnet aber mit zero-body weil OHLC degeneriert ist; Markers werden hinzugefügt aber 1px-groß auf einem 1000px-Chart).
+
+Faustregeln:
+
+- Bei jedem Chart-Rendering-Feature: **Screenshot generieren und visuell prüfen** dass die erwarteten Pixel-Spuren da sind (Candles haben sichtbare Bodies oder Wicks, Linien sind in der Y-Range, Markers sind groß genug zu erkennen).
+- **"Tests grün" ohne visuelle Verifikation ist bei UI-Features kein Done-Kriterium.** Nicht melden bis pixel-checks bestanden sind.
+- Wenn der Test-Fixture-Datensatz das Feature pixel-mäßig nicht stresst (z.B. `open=close=base` Test-Bars bei einem Candle-Feature), wird die Bug-Klasse strukturell verfehlt → mit realistischeren Daten neu rendern. Validation-Scripts brauchen realistische OHLC-Bewegung — keine doji-only Sequenzen.
+- **Real-Data-Validierung vor Synthetic**: synthetic Test-Daten sind okay für invariant-Property-Tests; aber für visuelle Feature-Verifikation IMMER auch gegen reale Bars laufen lassen wenn die DB welche hat. Synthetic kann zufällig "klein aber sichtbar" sein während real "über mehrere Größenordnungen" ist — verschiedene Bug-Klassen.
+- **Pixel-Sanity-Check pro neuem Chart-Item**: ist die Bounding-Box des gerenderten Items mindestens 4×4 px? View-Range enthält den Item-Position? Z-Order hat es nicht hinter einem opaken Layer versteckt? Drei Antworten **vor** dem PR-Body schreiben.
+
+Diese Regel existiert weil "der Test ist grün und das Feature funktioniert technisch" ein bekannter Selbstbetrug ist — der User braucht **gerenderte Pixels**, nicht passing assertions. Beim Phase-5c-Part-2-Polish wurde das genau einmal verfehlt (degenerierte synthetic OHLC + zu kleine Chart-Pane in headless render → vier Screenshots die wie "kein Feature" aussahen, obwohl die Tests grün waren). Diese Regel verhindert Wiederholung.
+
 ## Code-Conventions
 
 ### Python

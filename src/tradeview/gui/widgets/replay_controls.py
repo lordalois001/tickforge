@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
+from tradeview.gui.replay.trade_replay_controller import TradeReplayController
 from tradeview.gui.theme import colors
 
 __all__ = ["ReplayControls"]
@@ -118,6 +119,10 @@ class ReplayControls(QWidget):
         # toggles this so the full-replay tickChanged doesn't fight the
         # trade-replay updates for slider/label ownership.
         self._trade_replay_mode = False
+        # Trade-Replay controller (set by MainWindow on enter); speed
+        # combo + slider seeks route here while `_trade_replay_mode`
+        # is active.
+        self._trade_ctrl: TradeReplayController | None = None
 
     # ─── controller → view ──────────────────────────────────────────────
 
@@ -150,32 +155,47 @@ class ReplayControls(QWidget):
 
     # ─── view → controller ──────────────────────────────────────────────
 
+    def _active_ctrl(self) -> ReplayController | TradeReplayController:
+        if self._trade_replay_mode and self._trade_ctrl is not None:
+            return self._trade_ctrl
+        return self._ctrl
+
     def _on_play_pause_clicked(self) -> None:
-        if self._ctrl.is_playing:
-            self._ctrl.pause()
+        ctrl = self._active_ctrl()
+        if ctrl.is_playing:
+            ctrl.pause()
         else:
-            self._ctrl.play()
+            ctrl.play()
 
     def _on_speed_changed(self, _idx: int) -> None:
         # Read by text — same QVariant round-trip caveat as TradeListView.
         label = self._speed_combo.currentText()
         for speed in ReplaySpeed:
             if speed.label == label:
-                self._ctrl.set_speed(speed)
+                self._active_ctrl().set_speed(speed)
                 return
 
     def _on_slider_value_changed(self, value: int) -> None:
         if self._suppress_slider_signal:
             return
-        self._ctrl.seek(value)
+        self._active_ctrl().seek(value)
 
     # ─── Trade-Replay-Mode visibility toggle (Phase 5c Part 2) ───────────
 
-    def set_trade_replay_mode(self, active: bool) -> None:
-        """Show/hide the Exit Replay button. Called by MainWindow on
-        entering/leaving Trade-Replay-Mode."""
+    def set_trade_replay_mode(
+        self,
+        active: bool,
+        *,
+        trade_ctrl: TradeReplayController | None = None,
+    ) -> None:
+        """Show/hide the Exit Replay button and route the speed combo +
+        slider to the trade controller while active.
+
+        Called by MainWindow on enter (`active=True, trade_ctrl=ctrl`)
+        and exit (`active=False`)."""
         self._exit_replay_btn.setVisible(active)
         self._trade_replay_mode = active
+        self._trade_ctrl = trade_ctrl if active else None
         if not active:
             # Restore the full-replay state into the slider+label.
             self._on_tick_changed(self._ctrl.current_idx)

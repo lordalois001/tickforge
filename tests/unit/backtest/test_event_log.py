@@ -32,6 +32,7 @@ def test_event_type_covers_phase_2_kinds() -> None:
         "order_filled",
         "order_cancelled",
         "order_sl_tp_updated",
+        "bracket_submitted",
         "indicator_value",
         "strategy_log",
     }

@@ -230,7 +230,7 @@ class BacktestContext:
         stop_price: float,
         target_price: float,
     ) -> int:
-        return self.broker.submit_bracket(
+        parent_id = self.broker.submit_bracket(
             time=self._now,
             side=side,
             qty=qty,
@@ -239,6 +239,25 @@ class BacktestContext:
             stop_price=stop_price,
             target_price=target_price,
         )
+        # Emit a BRACKET_SUBMITTED event so Phase-5c Trade-Replay can seed
+        # the SL/TP lines at the trade's initial bracket levels (without
+        # this, the lines only appear once a modify event fires — and
+        # the replay surface looks bracket-less for brackets that were
+        # never modified). Payload mirrors the strategy-side call args.
+        if self.event_log is not None:
+            self.event_log.bracket_submitted(
+                self._now,
+                {
+                    "parent_id": parent_id,
+                    "side": side.value,
+                    "qty": qty,
+                    "entry_type": entry_type.value,
+                    "entry_price": entry_price,
+                    "stop_price": stop_price,
+                    "target_price": target_price,
+                },
+            )
+        return parent_id
 
     def close_position(self) -> int | None:
         """Submit a market order that flattens the current position.

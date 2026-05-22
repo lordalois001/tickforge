@@ -22,7 +22,8 @@ Outputs:
 
 from __future__ import annotations
 
-import math
+import argparse
+import asyncio
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -30,11 +31,13 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEventLoop, QSize, QTimer
+from PySide6.QtCore import QEventLoop, QSettings, QSize, QTimer
 from PySide6.QtWidgets import QApplication
 
 from tradeview.backtest.engine import BacktestEngine
 from tradeview.data.aggregation.bar_builder import BarBuilder
+from tradeview.data.aggregation.tick_aggregator import TickAggregator
+from tradeview.data.storage.repository import BarRepository
 from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
 from tradeview.gui.app import bootstrap
 from tradeview.gui.main_window import MainWindow
@@ -89,36 +92,89 @@ class _DemoStrategy(Strategy):
 
 
 def _make_s1_bars() -> list[Bar]:
-    """Synthetic price walk with a clear up-move so the bracket fills its TP."""
+    """Synthetic 1s bars with realistic intra-bar movement.
+
+    Each second has a different open/close + intra-bar swing, so the
+    aggregated M1 candles have proper bodies + wicks instead of doji
+    lines. We seed an RNG for reproducibility — same screenshot every
+    run.
+    """
+    import random  # noqa: PLC0415
+
+    rng = random.Random(42)
     t0 = datetime(2024, 6, 1, 9, 30, tzinfo=UTC)
     bars: list[Bar] = []
+    price = 100.0
     for i in range(N_S1_BARS):
-        # Slow ramp upward with a wave.
-        base = 100.0 + i * 0.02 + math.sin(i / 30) * 0.5
+        # Drift strongly up + per-second random tick so the bracket's
+        # TP (entry + 10) is reliably filled before the window ends.
+        drift = 0.030  # ~18 USD over 600s
+        step = drift + rng.gauss(0.0, 0.08)
+        new_price = max(0.01, price + step)
+        op = price
+        cl = new_price
+        hi = max(op, cl) + abs(rng.gauss(0.0, 0.08))
+        lo = min(op, cl) - abs(rng.gauss(0.0, 0.08))
         bars.append(
             Bar(
                 time=t0 + timedelta(seconds=i),
                 symbol=SYMBOL,
                 timeframe=Timeframe.S1,
-                open=base,
-                high=base + 0.15,
-                low=base - 0.15,
-                close=base,
-                volume=20.0,
+                open=op,
+                high=hi,
+                low=lo,
+                close=cl,
+                volume=10.0 + rng.uniform(0, 20),
                 tick_count=10,
             )
         )
+        price = new_price
     return bars
 
 
-def _to_primary(s1_bars: list[Bar]) -> list[Bar]:
-    builder = BarBuilder(symbol=SYMBOL, timeframe=PRIMARY_TF)
+def _to_primary(s1_bars: list[Bar], symbol: str = SYMBOL) -> list[Bar]:
+    builder = BarBuilder(symbol=symbol, timeframe=PRIMARY_TF)
     out: list[Bar] = []
     for s in s1_bars:
         closed = builder.push_bar(s)
         if closed is not None:
             out.append(closed)
     return out
+
+
+# ─── Real-data probe ────────────────────────────────────────────────────────
+
+
+async def _try_load_real_data(
+    *,
+    min_bars: int = 60 * 60,
+    days_back: int = 1,
+) -> tuple[list[Bar], SymbolInfo] | None:
+    """Probe the local BarRepository and return (s1_bars, info) for the
+    first symbol with at least `min_bars` 1s bars in the last
+    `days_back` day(s). Returns None if no symbol qualifies (DB empty,
+    only stale data, or connection error)."""
+    try:
+        async with BarRepository.from_settings() as repo:
+            symbols = await repo.list_symbols()
+            if not symbols:
+                return None
+            for sym in symbols:
+                latest = await repo.latest_bar(sym, Timeframe.S1)
+                if latest is None:
+                    continue
+                end = latest.time + timedelta(seconds=1)
+                start = end - timedelta(days=days_back)
+                df = await repo.get_bars(sym, Timeframe.S1, start, end)
+                if df.height < min_bars:
+                    continue
+                s1_bars = list(TickAggregator.iter_bars(df))
+                info = await repo.symbol_info(sym)
+                return s1_bars, info
+    except Exception as exc:  # pragma: no cover — DB-error path
+        print(f"  [real-data] probe failed: {exc}")
+        return None
+    return None
 
 
 def _spin(ms: int) -> None:
@@ -138,21 +194,81 @@ def _grab(win: MainWindow, path: Path) -> None:
     print(f"  saved {path.name}", flush=True)
 
 
-def main() -> int:  # noqa: PLR0915 — validation script, intentionally inline
+def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionally inline
     bootstrap()
+    # Wipe the MainWindow QSettings before constructing so a stale
+    # restored state (e.g. a previous interactive session's tiny chart
+    # pane) can't crush the validation screenshots. The user's real
+    # window settings live in this same store, so we only do this here
+    # in the headless validation script.
+    s = QSettings("TradeView", "TradeView")
+    for key in (
+        "MainWindow/geometry",
+        "MainWindow/state",
+        "MainWindow/splitter",
+        "MainWindow/sidebar_splitter",
+        "MainWindow/outer_splitter",
+    ):
+        s.remove(key)
+    s.sync()
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "real", "synthetic"),
+        default="auto",
+        help=(
+            "Data source: 'auto' probes the local BarRepository first and "
+            "falls back to synthetic; 'real' insists on real data and "
+            "fails when none is available; 'synthetic' skips the DB probe."
+        ),
+    )
+    args = parser.parse_args()
+
     print("Phase 5c Part 2 Trade-Replay validation")
     print(f"  output dir: {OUT_DIR}")
+    print(f"  mode: {args.mode}")
 
-    s1_bars = _make_s1_bars()
-    primary_bars = _to_primary(s1_bars)
-    info = SymbolInfo(
-        symbol=SYMBOL,
-        asset_class=AssetClass.FUTURE,
-        tick_size=0.25,
-        tick_value=12.50,
-    )
+    s1_bars: list[Bar]
+    primary_bars: list[Bar]
+    info: SymbolInfo
+    used_real = False
 
-    print(f"\n[1] running synthetic backtest ({len(s1_bars):,} S1 bars)...")
+    if args.mode in ("auto", "real"):
+        probe = asyncio.run(_try_load_real_data())
+        if probe is not None:
+            real_s1, real_info = probe
+            print(
+                f"\n[1] real data found: {real_info.symbol} → "
+                f"{len(real_s1):,} S1 bars from "
+                f"{real_s1[0].time} to {real_s1[-1].time}"
+            )
+            s1_bars = real_s1
+            primary_bars = _to_primary(s1_bars, symbol=real_info.symbol)
+            info = real_info
+            used_real = True
+        elif args.mode == "real":
+            print("  FAIL: --mode real requested but no symbol has enough 1s bars in DB.")
+            print("  Ingest data first, e.g.:")
+            print("    uv run tradeview ingest dukascopy --symbol NQ_100 --years 1")
+            return 1
+
+    if not used_real:
+        s1_bars = _make_s1_bars()
+        primary_bars = _to_primary(s1_bars)
+        info = SymbolInfo(
+            symbol=SYMBOL,
+            asset_class=AssetClass.FUTURE,
+            tick_size=0.25,
+            tick_value=12.50,
+        )
+        print(f"\n[1] synthetic data: {len(s1_bars):,} S1 bars")
+
+    print(f"  running backtest with _DemoStrategy on {info.symbol}...")
+    # Adapt the strategy to the real symbol if needed — the demo
+    # strategy's `_make_s1_bars` produces SYMBOL="DEMO" but real data
+    # carries its own symbol; the strategy itself doesn't pin a symbol
+    # so the engine adapts automatically.
     result = BacktestEngine().run_with_bars(
         strategy=_DemoStrategy(),
         bars=s1_bars,
@@ -171,12 +287,28 @@ def main() -> int:  # noqa: PLR0915 — validation script, intentionally inline
 
     win = MainWindow()
     win.resize(QSize(1400, 900))
-    # Tilt the splitter so the chart pane gets more vertical room — the
-    # default layout is fine in real use but cramped in screenshots.
-    win._splitter.setSizes([600, 0, 0, 0])  # type: ignore[attr-defined]
+    # Cap bottom_tabs' minimum + maximum height BEFORE show so the
+    # outer splitter's setSizes is actually honored — without this the
+    # tab widget's natural sizeHint (~700px, dominated by the
+    # OptimizerTab form) crushes the chart-stack to ~200px and the
+    # candles render as a thin strip.
+    win.bottom_tabs.setMaximumHeight(220)
+    win.bottom_tabs.setMinimumHeight(120)
     win.show()
+    _spin(50)
     win._replay_bars = primary_bars  # type: ignore[attr-defined]
     win._on_run_finished(result)  # type: ignore[attr-defined]
+    # Re-force the splits after _on_run_finished (which sets the inner
+    # splitter to its own preferences).
+    win._outer_splitter.setSizes([700, 200])  # type: ignore[attr-defined]
+    win._splitter.setSizes([700, 0, 0, 0])  # type: ignore[attr-defined]
+    _spin(200)
+
+    print("\n[debug] layout sizes after _on_run_finished:")
+    print(f"  outer_splitter sizes: {win._outer_splitter.sizes()}")  # type: ignore[attr-defined]
+    print(f"  inner _splitter sizes: {win._splitter.sizes()}")  # type: ignore[attr-defined]
+    print(f"  chart_pane geometry: w={win.chart_pane.width()} h={win.chart_pane.height()}")
+    print(f"  window size: w={win.width()} h={win.height()}")
 
     # Push the M1 bars into the chart pane explicitly so the "initial"
     # screenshot shows candles. (In the real GUI flow the chart is fed
@@ -227,8 +359,36 @@ def main() -> int:  # noqa: PLR0915 — validation script, intentionally inline
         primary_tf=PRIMARY_TF,
         autoplay=False,
     )
+    # Slow the animation down to 200 ms / 1s-bar so the user can see
+    # the forming bar build up gradually (default ReplaySpeed.TEN is
+    # 100ms/tick = 10x realtime, too fast for visual confirmation).
+    if win._trade_replay_controller is not None:  # type: ignore[attr-defined]
+        win._trade_replay_controller.set_ms_per_tick(200)  # type: ignore[attr-defined]
     ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
     assert ctrl is not None, "trade replay controller missing after enter"
+
+    print("\n[debug] post enter_trade_replay:")
+    vb = win.chart_pane.view_box
+    print(f"  view-range X: {vb.viewRange()[0]}")
+    print(f"  view-range Y: {vb.viewRange()[1]}")
+    print(f"  sl_line: present={win.chart_pane._sl_line is not None}")  # type: ignore[attr-defined]
+    if win.chart_pane._sl_line is not None:  # type: ignore[attr-defined]
+        sl = win.chart_pane._sl_line  # type: ignore[attr-defined]
+        print(
+            f"    sl_line.value()={sl.value()} visible={sl.isVisible()} pen={sl.pen.color().name()}"
+        )
+    tp = win.chart_pane._tp_line  # type: ignore[attr-defined]
+    if tp is not None:
+        print(f"  tp_line.value()={tp.value()} visible={tp.isVisible()}")
+    em = win.chart_pane._entry_marker  # type: ignore[attr-defined]
+    if em is not None:
+        print(f"  entry_marker: visible={em.isVisible()} npts={len(em.getData()[0])}")
+    print("  primary_bars OHLC sample (first 3):")
+    for b in primary_bars[:3]:
+        print(
+            f"    {b.time.strftime('%H:%M:%S')}"
+            f" O={b.open:.2f} H={b.high:.2f} L={b.low:.2f} C={b.close:.2f}"
+        )
 
     # Position 1: right after enter (idx 0 — just window-start).
     _spin(150)
