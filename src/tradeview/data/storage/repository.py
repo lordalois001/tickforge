@@ -1,4 +1,4 @@
-"""BarRepository — the read path over `bars_1s` and the continuous aggregates.
+"""BarRepository — read path over `bars_1s` with on-the-fly aggregation.
 
 Higher layers (backtest engine, replay, GUI, BarBuilder warmup) never write
 SQL themselves; they ask the repository for `Bar`s or `pl.DataFrame`s and the
@@ -6,12 +6,20 @@ repository takes care of:
 
 * Resolving canonical symbols to `symbols.id` (raises `SymbolNotFoundError`
   with an actionable hint if missing).
-* Picking the right physical table for a `Timeframe`:
-    - `S1` → `bars_1s` directly (column `time`).
-    - `M1` / `M5` / `M15` → `bars_1m` / `bars_5m` / `bars_15m` CAGGs
-      (column `bucket`, renamed to `time` on the way out).
-* Returning Polars DataFrames in `BAR_SCHEMA` shape so downstream code never
-  juggles column-name differences between the storage tables.
+* For ``Timeframe.S1``: read straight from ``bars_1s``.
+* For higher TFs (M1, M5, M15): **aggregate from ``bars_1s`` on-the-fly**
+  via Timescale's ``time_bucket(...)``. This is the canonical source of
+  truth — backtest correctness comes from the engine iterating on 1s and
+  building higher-TF bars live via :class:`BarBuilder`; the GUI/chart
+  read path uses the same aggregation logic so the displayed candles
+  match what the engine sees byte-for-byte.
+* Returning Polars DataFrames in `BAR_SCHEMA` so downstream code never
+  juggles column-name differences.
+
+The legacy continuous-aggregate tables (``bars_1m`` etc.) may still exist
+in the database as a performance cache layer; they are **not** referenced
+by this module. Dropping the CAGGs is a separate decision; until then
+they're harmless dead tables.
 
 Two lifecycle patterns are supported:
 
@@ -23,7 +31,7 @@ Two lifecycle patterns are supported:
 from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import pairwise
 from types import TracebackType
 
@@ -40,13 +48,63 @@ __all__ = ["BarRepository"]
 _log = get_logger(__name__)
 
 
-# Map Timeframe → (physical table, time column name in that table).
-_TABLES: dict[Timeframe, tuple[str, str]] = {
-    Timeframe.S1: ("bars_1s", "time"),
-    Timeframe.M1: ("bars_1m", "bucket"),
-    Timeframe.M5: ("bars_5m", "bucket"),
-    Timeframe.M15: ("bars_15m", "bucket"),
+# Map Timeframe → Timescale `time_bucket` interval (as a `timedelta`).
+# asyncpg encodes `timedelta` directly to Postgres `interval`; passing a
+# bare string fails at the codec layer ("'str' object has no attribute
+# 'days'"), and a `::interval` SQL cast doesn't help because asyncpg
+# encodes the parameter on the client before sending.
+# S1 is handled specially (no bucketing — direct read from bars_1s).
+_BUCKET_INTERVAL: dict[Timeframe, timedelta] = {
+    Timeframe.M1: timedelta(minutes=1),
+    Timeframe.M5: timedelta(minutes=5),
+    Timeframe.M15: timedelta(minutes=15),
 }
+
+
+def _interval_for(tf: Timeframe) -> timedelta:
+    """Resolve the ``time_bucket`` interval ``timedelta`` for ``tf``.
+
+    Raises ``ValueError`` if called with a timeframe the repository
+    doesn't know how to aggregate. ``S1`` is rejected because the
+    direct-read path applies — callers should never hit aggregation
+    for the matching atom.
+    """
+    if tf is Timeframe.S1:
+        raise ValueError("S1 is the base timeframe — read bars_1s directly, not via aggregation")
+    try:
+        return _BUCKET_INTERVAL[tf]
+    except KeyError as exc:
+        raise ValueError(f"no aggregation interval registered for {tf!r}") from exc
+
+
+# ─── SQL building blocks ────────────────────────────────────────────────────
+
+
+# The aggregation SELECT-list is shared by `get_bars`, `latest_bar`, and
+# `tail`. Keeping it as a single string keeps the four call sites
+# consistent and makes it the one place to fix if the schema evolves.
+#
+# VWAP aggregation: each 1s bar already carries its own VWAP, defined as
+# ``sum(price * volume_of_that_tick) / sum(volume_of_that_tick)`` over
+# the ticks inside that second. So ``vwap_1s * volume_1s ==
+# sum(price * volume)`` over those ticks. Aggregating over a higher TF
+# means summing those numerators and denominators across the bucket's
+# 1s bars — i.e. ``sum(vwap * volume) / NULLIF(sum(volume), 0)``. This
+# is mathematically identical to a tick-level VWAP and is what
+# BarBuilder.push_bar computes via the absorb_bar path, so the engine
+# and the chart agree.
+_AGG_SELECT_COLUMNS = """
+    time_bucket($1, time) AS time,
+    first(open, time)     AS open,
+    max(high)             AS high,
+    min(low)              AS low,
+    last(close, time)     AS close,
+    sum(volume)           AS volume,
+    sum(tick_count)       AS tick_count,
+    sum(buy_volume)       AS buy_volume,
+    sum(sell_volume)      AS sell_volume,
+    sum(vwap * volume) / NULLIF(sum(volume), 0) AS vwap
+"""
 
 
 class BarRepository:
@@ -124,38 +182,79 @@ class BarRepository:
         return _rows_to_bar_df(rows, symbol=symbol, timeframe=timeframe)
 
     async def latest_bar(self, symbol: str, timeframe: Timeframe) -> Bar | None:
-        """Most-recent bar, or None if the symbol has no bars in that timeframe."""
+        """Most-recent bar, or None if the symbol has no bars in that timeframe.
+
+        For ``S1``: direct lookup in ``bars_1s``.
+        For higher TFs: aggregate the highest-time bucket from ``bars_1s``.
+        """
         symbol_id = await self.resolve_symbol_id(symbol)
-        table, time_col = _TABLES[timeframe]
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                f"SELECT {time_col} AS time, open, high, low, close, "
-                f"  volume, tick_count, buy_volume, sell_volume, vwap "
-                f"FROM {table} WHERE symbol_id = $1 ORDER BY {time_col} DESC LIMIT 1",
-                symbol_id,
-            )
-        if row is None:
+        if timeframe is Timeframe.S1:
+            async with self._pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT time, open, high, low, close, "
+                    "  volume, tick_count, buy_volume, sell_volume, vwap "
+                    "FROM bars_1s WHERE symbol_id = $1 ORDER BY time DESC LIMIT 1",
+                    symbol_id,
+                )
+            if row is None:
+                return None
+            return _row_to_bar(row, symbol=symbol, timeframe=timeframe)
+
+        # Higher TF: bucket the entire history and pick the latest bucket.
+        # Going through `tail(..., limit=1)` keeps the aggregation SQL in
+        # one spot instead of duplicating it here.
+        df = await self.tail(symbol, timeframe, limit=1)
+        if df.height == 0:
             return None
-        return _row_to_bar(row, symbol=symbol, timeframe=timeframe)
+        row = df.row(0, named=True)
+        return Bar(
+            time=row["time"],
+            symbol=symbol,
+            timeframe=timeframe,
+            open=float(row["open"]),
+            high=float(row["high"]),
+            low=float(row["low"]),
+            close=float(row["close"]),
+            volume=row["volume"],
+            tick_count=row["tick_count"],
+            buy_volume=row["buy_volume"],
+            sell_volume=row["sell_volume"],
+            vwap=row["vwap"],
+        )
 
     async def tail(self, symbol: str, timeframe: Timeframe, limit: int) -> pl.DataFrame:
         """The most recent `limit` bars, returned in chronological (ascending) order."""
         if limit <= 0:
             return pl.DataFrame(schema=BAR_SCHEMA)
         symbol_id = await self.resolve_symbol_id(symbol)
-        table, time_col = _TABLES[timeframe]
+
+        if timeframe is Timeframe.S1:
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT time, open, high, low, close, "
+                    "  volume, tick_count, buy_volume, sell_volume, vwap "
+                    "FROM bars_1s WHERE symbol_id = $1 ORDER BY time DESC LIMIT $2",
+                    symbol_id,
+                    limit,
+                )
+            return _rows_to_bar_df(list(reversed(rows)), symbol=symbol, timeframe=timeframe)
+
+        interval = _interval_for(timeframe)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"SELECT {time_col} AS time, open, high, low, close, "
-                f"  volume, tick_count, buy_volume, sell_volume, vwap "
-                f"FROM {table} WHERE symbol_id = $1 "
-                f"ORDER BY {time_col} DESC LIMIT $2",
+                f"""
+                SELECT {_AGG_SELECT_COLUMNS}
+                FROM bars_1s
+                WHERE symbol_id = $2
+                GROUP BY time_bucket($1, time)
+                ORDER BY time DESC
+                LIMIT $3
+                """,
+                interval,
                 symbol_id,
                 limit,
             )
-        # Fetched DESC; flip to chronological for downstream consumers.
-        rows = list(reversed(rows))
-        return _rows_to_bar_df(rows, symbol=symbol, timeframe=timeframe)
+        return _rows_to_bar_df(list(reversed(rows)), symbol=symbol, timeframe=timeframe)
 
     async def gap_check(
         self,
@@ -179,17 +278,35 @@ class BarRepository:
             threshold_seconds = timeframe.seconds * 3
 
         symbol_id = await self.resolve_symbol_id(symbol)
-        table, time_col = _TABLES[timeframe]
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"SELECT {time_col} AS time FROM {table} "
-                f"WHERE symbol_id = $1 AND {time_col} >= $2 AND {time_col} < $3 "
-                f"ORDER BY {time_col}",
-                symbol_id,
-                start,
-                end,
-            )
-        times = [r["time"] for r in rows]
+        if timeframe is Timeframe.S1:
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT time FROM bars_1s "
+                    "WHERE symbol_id = $1 AND time >= $2 AND time < $3 "
+                    "ORDER BY time",
+                    symbol_id,
+                    start,
+                    end,
+                )
+            times = [r["time"] for r in rows]
+        else:
+            interval = _interval_for(timeframe)
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    """
+                    SELECT time_bucket($1, time) AS time
+                    FROM bars_1s
+                    WHERE symbol_id = $2 AND time >= $3 AND time < $4
+                    GROUP BY time_bucket($1, time)
+                    ORDER BY time
+                    """,
+                    interval,
+                    symbol_id,
+                    start,
+                    end,
+                )
+            times = [r["time"] for r in rows]
+
         gaps: list[tuple[datetime, datetime]] = []
         for prev_t, next_t in pairwise(times):
             if (next_t - prev_t).total_seconds() > threshold_seconds:
@@ -205,19 +322,37 @@ class BarRepository:
         start: datetime,
         end: datetime,
     ) -> list[asyncpg.Record]:
-        table, time_col = _TABLES[timeframe]
+        if timeframe is Timeframe.S1:
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT time, open, high, low, close, "
+                    "  volume, tick_count, buy_volume, sell_volume, vwap "
+                    "FROM bars_1s WHERE symbol_id = $1 "
+                    "  AND time >= $2 AND time < $3 "
+                    "ORDER BY time",
+                    symbol_id,
+                    start,
+                    end,
+                )
+            return list(rows)
+
+        # Higher TF → time_bucket aggregation on bars_1s.
+        interval = _interval_for(timeframe)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"SELECT {time_col} AS time, open, high, low, close, "
-                f"  volume, tick_count, buy_volume, sell_volume, vwap "
-                f"FROM {table} WHERE symbol_id = $1 "
-                f"  AND {time_col} >= $2 AND {time_col} < $3 "
-                f"ORDER BY {time_col}",
+                f"""
+                SELECT {_AGG_SELECT_COLUMNS}
+                FROM bars_1s
+                WHERE symbol_id = $2 AND time >= $3 AND time < $4
+                GROUP BY time_bucket($1, time)
+                ORDER BY time_bucket($1, time)
+                """,
+                interval,
                 symbol_id,
                 start,
                 end,
             )
-            return list(rows)
+        return list(rows)
 
 
 # ─── helpers ────────────────────────────────────────────────────────────────
