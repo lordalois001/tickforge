@@ -59,3 +59,51 @@ def test_body_width_ratio_validation(qapp: QApplication) -> None:
         CandlestickItem(body_width_ratio=0.0)
     with pytest.raises(ValueError, match="body_width_ratio"):
         CandlestickItem(body_width_ratio=1.5)
+
+
+# ─── TradingView-style rendering (post-PR-#29 follow-up) ──────────────────
+
+
+def test_pens_are_cosmetic_so_wicks_render_at_any_zoom(qapp: QApplication) -> None:
+    """Regression for the post-PR-#29 visual bug: wick pen widths must
+    be *cosmetic* (1 screen pixel regardless of zoom). Without this,
+    a 1.0-data-unit pen at a typical M5 zoom (~7 px/bar) is ~0.005 px
+    on screen → wicks invisible. Reference TradingView screenshots show
+    clear hairline wicks at every zoom level, which requires cosmetic
+    pens."""
+    item = CandlestickItem()
+    assert item._pen_bull.isCosmetic(), "bullish pen must be cosmetic"
+    assert item._pen_bear.isCosmetic(), "bearish pen must be cosmetic"
+
+
+def test_set_body_width_updates_current_width(qapp: QApplication) -> None:
+    item = CandlestickItem()
+    x = np.linspace(0, 1000, 11)
+    o = np.full(11, 100.0)
+    h = o + 1
+    low_ = o - 1
+    c = o + 0.5
+    item.set_data(x, o, h, low_, c)
+    original = item.current_body_width()
+    assert original > 0
+    item.set_body_width(original * 3)
+    assert abs(item.current_body_width() - original * 3) < 1e-9
+
+
+def test_doji_render_does_not_crash(qapp: QApplication) -> None:
+    """Edge case: open == close (doji). The body has zero data-unit
+    height; the renderer must fall back to a 1-screen-pixel line at
+    the doji price instead of drawing a zero-height rect (which would
+    be invisible)."""
+    item = CandlestickItem()
+    x = np.linspace(0, 500, 6)
+    # All bars are perfect dojis.
+    o = np.array([100.0, 101.0, 102.0, 103.0, 104.0, 105.0])
+    c = o.copy()
+    h = o + 0.5
+    low_ = o - 0.5
+    item.set_data(x, o, h, low_, c)
+    # Bounding rect still encloses the wicks even though bodies are
+    # zero-height — that's the contract the chart pane relies on.
+    rect = item.boundingRect()
+    assert rect.height() > 0
