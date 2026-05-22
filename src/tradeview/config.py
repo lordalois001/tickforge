@@ -137,6 +137,14 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=Path("data"))
     models_dir: Path = Field(default=Path("models"))
     user_plugins_dir: Path = Field(default=Path.home() / ".tradeview")
+    optuna_dir: Path = Field(default=Path.home() / ".tradeview" / "optuna")
+    """Directory for persistent Optuna study SQLite files.
+
+    The Optimizer GUI writes one DB per run when "Persist Optuna study"
+    is checked, so the optuna-dashboard subprocess can serve it. Layout:
+    ``<optuna_dir>/<strategy>_<symbol>_<timeframe>_<timestamp>.db``.
+    Multiple parallel studies are addressable; cleanup is by hand.
+    """
 
     @property
     def is_production(self) -> bool:
