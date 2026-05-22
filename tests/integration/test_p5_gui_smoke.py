@@ -24,6 +24,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from tradeview.backtest.engine import BacktestEngine, BacktestResult
+from tradeview.backtest.event_log import EventLog
+from tradeview.backtest.types import Fill, OrderSide, Trade
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
 from tradeview.gui.app import bootstrap
@@ -237,3 +239,246 @@ def test_optimizer_stop_handler_no_op_when_idle(qapp: QApplication) -> None:
     Stop-click."""
     win = MainWindow()
     win._on_optimizer_stop_requested()  # type: ignore[attr-defined]
+
+
+# ─── Phase 5c Part 2: Trade-Replay signal wiring ─────────────────────────
+
+
+def _make_trade(t0: datetime, exit_offset: int = 60) -> Trade:
+    def _fill(side: OrderSide, price: float, time: datetime) -> Fill:
+        return Fill(
+            order_id=1 if side is OrderSide.BUY else 2,
+            time=time,
+            symbol="ES",
+            side=side,
+            qty=1,
+            price=price,
+            commission=0.0,
+            slippage=0.0,
+        )
+
+    return Trade(
+        entry=_fill(OrderSide.BUY, 100.0, t0),
+        exit=_fill(OrderSide.SELL, 105.0, t0 + timedelta(seconds=exit_offset)),
+        qty=1,
+        point_value=50.0,
+    )
+
+
+def _s1_window_for(trade: Trade, *, lead_s: int = 60, tail_s: int = 60) -> list[Bar]:
+    """Build a synthetic 1s-bar window covering the trade."""
+    start = trade.entry.time - timedelta(seconds=lead_s)
+    n = lead_s + int((trade.exit.time - trade.entry.time).total_seconds()) + tail_s
+    bars: list[Bar] = []
+    for i in range(n):
+        p = 100.0 + (i % 11) * 0.1
+        bars.append(
+            Bar(
+                time=start + timedelta(seconds=i),
+                symbol="ES",
+                timeframe=Timeframe.S1,
+                open=p,
+                high=p + 0.25,
+                low=p - 0.25,
+                close=p,
+                volume=10.0,
+                tick_count=5,
+            )
+        )
+    return bars
+
+
+def test_trade_list_play_routes_into_main_window_handler(qapp: QApplication) -> None:
+    """Confirm the ▶-click signal reaches MainWindow's handler."""
+    win = MainWindow()
+
+    def _fill(side: OrderSide, price: float, time: datetime) -> Fill:
+        return Fill(
+            order_id=1,
+            time=time,
+            symbol="ES",
+            side=side,
+            qty=1,
+            price=price,
+            commission=0.0,
+            slippage=0.0,
+        )
+
+    trade = Trade(
+        entry=_fill(OrderSide.BUY, 100.0, _t(0)),
+        exit=_fill(OrderSide.SELL, 105.0, _t(60)),
+        qty=1,
+        point_value=50.0,
+    )
+    win.trade_list_view.load_trades([trade])
+
+    # Simulate the ▶-click via the view's internal handler — exactly what
+    # the cellClicked signal would call.
+    win.trade_list_view._on_cell_clicked(0, 0)  # type: ignore[attr-defined]
+    assert getattr(win, "_last_trade_replay_request", None) is trade
+
+
+# ─── Trade-Replay flow end-to-end (Commit 8) ────────────────────────────
+
+
+def test_trade_replay_enters_and_exits_chart_replay_mode(qapp: QApplication) -> None:
+    """Full flow: enter trade replay → chart enters replay mode →
+    Exit Replay button restores normal view."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+    s1_bars = _s1_window_for(trade)
+
+    win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
+    assert win.chart_pane.trade_replay_active is True
+    assert not win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
+    assert win._trade_replay_controller is not None  # type: ignore[attr-defined]
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
+    assert win.chart_pane.trade_replay_active is False
+    assert win.replay_controls._exit_replay_btn.isHidden()  # type: ignore[attr-defined]
+    assert win._trade_replay_controller is None  # type: ignore[attr-defined]
+
+
+def test_trade_replay_seeds_initial_sl_tp_from_event_log(qapp: QApplication) -> None:
+    """Modify events in the event log seed the initial SL / TP lines."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+
+    log = EventLog()
+    log.order_sl_tp_updated(
+        _t(40),
+        {"parent_id": trade.entry.order_id, "child_id": 99, "kind": "sl", "old": 95.0, "new": 97.0},
+    )
+    log.order_sl_tp_updated(
+        _t(80),
+        {
+            "parent_id": trade.entry.order_id,
+            "child_id": 100,
+            "kind": "tp",
+            "old": 110.0,
+            "new": 108.0,
+        },
+    )
+
+    old: BacktestResult = win.replay_controller.result  # type: ignore[assignment]
+    new_result = BacktestResult(
+        equity_curve=old.equity_curve,
+        trades=[trade],
+        event_log=log,
+        metrics=old.metrics,
+        final_position=old.final_position,
+        final_cash=old.final_cash,
+        indicator_cache=old.indicator_cache,
+    )
+    win.replay_controller._result = new_result  # type: ignore[attr-defined]
+    win.replay_controller._trades = [trade]  # type: ignore[attr-defined]
+
+    s1_bars = _s1_window_for(trade)
+    win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
+    pane = win.chart_pane
+    assert pane._sl_line is not None  # type: ignore[attr-defined]
+    assert pane._tp_line is not None  # type: ignore[attr-defined]
+    # Histories are stashed for any external consumer.
+    assert len(win._trade_replay_sl_history) == 2  # type: ignore[attr-defined]
+    assert len(win._trade_replay_tp_history) == 2  # type: ignore[attr-defined]
+
+    # The SL/TP lines start hidden — the bracket doesn't exist before
+    # trade.entry.time. Step the playback through the entry to activate
+    # the seeded initial values.
+    ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
+    assert ctrl is not None
+    entry_idx = next(i for i, b in enumerate(s1_bars) if b.time >= trade.entry.time)
+    ctrl.seek(entry_idx)
+    # Initial SL/TP = the `old` field of the first matching modify.
+    assert pane._sl_line.value() == 95.0  # type: ignore[attr-defined]
+    assert pane._tp_line.value() == 110.0  # type: ignore[attr-defined]
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
+
+
+def test_trade_replay_forming_bar_progresses_as_ticks_advance(qapp: QApplication) -> None:
+    """The actual animation: as the TradeReplayController advances, the
+    chart pane sees both a growing list of closed higher-TF bars and an
+    advancing forming-bar close. This is the regression guard for the
+    polish that bought us the async S1 refetch."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+    s1_bars = _s1_window_for(trade)
+
+    forming_close_history: list[float] = []
+    closed_count_history: list[int] = []
+
+    def _capture() -> None:
+        ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
+        assert ctrl is not None
+        if ctrl.forming_bar is not None:
+            forming_close_history.append(ctrl.forming_bar.close)
+        closed_count_history.append(len(ctrl.closed_higher_tf_bars))
+
+    win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
+    ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
+    assert ctrl is not None
+
+    # Step through bars manually so we don't depend on the QTimer.
+    for _ in range(min(180, ctrl.total_bars - 1)):
+        _capture()
+        ctrl.step_forward()
+    _capture()
+
+    # Closed-higher-TF bars only grow (monotonic), and by the end of a
+    # 180s window at M1 we've crossed at least 2 minute boundaries → at
+    # least 2 closed bars.
+    assert closed_count_history == sorted(closed_count_history)
+    assert closed_count_history[-1] >= 2
+
+    # Forming-bar close walks: just assert it changes at least once —
+    # static value would mean the animation isn't progressing.
+    distinct = set(forming_close_history)
+    assert len(distinct) > 1, "forming-bar close never changed across the replay"
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]
+
+
+def test_trade_replay_signals_propagate_to_chart_pane(qapp: QApplication) -> None:
+    """The TradeReplayController's `formingBarChanged`, `slLevelChanged`
+    and `tpLevelChanged` signals each move state on the chart pane."""
+    win = _load_window_with_result(qapp)
+    trade = _make_trade(_t(30), exit_offset=120)
+
+    log = EventLog()
+    log.order_sl_tp_updated(
+        _t(45),
+        {"parent_id": trade.entry.order_id, "child_id": 99, "kind": "sl", "old": 95.0, "new": 97.5},
+    )
+    old: BacktestResult = win.replay_controller.result  # type: ignore[assignment]
+    new_result = BacktestResult(
+        equity_curve=old.equity_curve,
+        trades=[trade],
+        event_log=log,
+        metrics=old.metrics,
+        final_position=old.final_position,
+        final_cash=old.final_cash,
+        indicator_cache=old.indicator_cache,
+    )
+    win.replay_controller._result = new_result  # type: ignore[attr-defined]
+    win.replay_controller._trades = [trade]  # type: ignore[attr-defined]
+
+    s1_bars = _s1_window_for(trade)
+    win._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=Timeframe.M1, autoplay=False)  # type: ignore[attr-defined]
+    ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
+    assert ctrl is not None
+
+    pane = win.chart_pane
+    # Step to the trade entry first to activate the seeded SL (the
+    # bracket doesn't exist before trade.entry.time).
+    entry_idx = next(i for i, b in enumerate(s1_bars) if b.time >= trade.entry.time)
+    ctrl.seek(entry_idx)
+    assert pane._sl_line is not None  # type: ignore[attr-defined]
+    assert pane._sl_line.value() == 95.0  # type: ignore[attr-defined]
+
+    # Advance through the modify timestamp → SL line moves to 97.5.
+    target_idx = next(i for i, b in enumerate(s1_bars) if b.time >= _t(45))
+    ctrl.seek(target_idx)
+    assert pane._sl_line.value() == 97.5  # type: ignore[attr-defined]
+
+    win._on_exit_trade_replay_requested()  # type: ignore[attr-defined]

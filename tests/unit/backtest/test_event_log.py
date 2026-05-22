@@ -31,6 +31,8 @@ def test_event_type_covers_phase_2_kinds() -> None:
         "order_placed",
         "order_filled",
         "order_cancelled",
+        "order_sl_tp_updated",
+        "bracket_submitted",
         "indicator_value",
         "strategy_log",
     }
@@ -69,16 +71,51 @@ def test_log_helper_methods_build_events() -> None:
     log.order_placed(_t(1), {"order_id": 5})
     log.order_filled(_t(2), {"order_id": 5, "price": 100.0})
     log.order_cancelled(_t(3), {"order_id": 6})
-    log.strategy_log(_t(4), {"msg": "rebalance"})
-    log.indicator_value(_t(5), {"name": "rsi", "value": 65.0})
+    log.order_sl_tp_updated(
+        _t(4),
+        {"parent_id": 7, "child_id": 8, "kind": "sl", "old": 99.0, "new": 99.5},
+    )
+    log.strategy_log(_t(5), {"msg": "rebalance"})
+    log.indicator_value(_t(6), {"name": "rsi", "value": 65.0})
     assert [e.type for e in log] == [
         EventType.BAR_CLOSE,
         EventType.ORDER_PLACED,
         EventType.ORDER_FILLED,
         EventType.ORDER_CANCELLED,
+        EventType.ORDER_SL_TP_UPDATED,
         EventType.STRATEGY_LOG,
         EventType.INDICATOR_VALUE,
     ]
+
+
+def test_order_sl_tp_updated_roundtrips_through_jsonl(tmp_path: Path) -> None:
+    log = EventLog()
+    log.order_sl_tp_updated(
+        _t(0),
+        {"parent_id": 1, "child_id": 3, "kind": "tp", "old": 105.0, "new": 107.5},
+    )
+    path = tmp_path / "modify.jsonl"
+    log.to_jsonl(path)
+    line = json.loads(path.read_text(encoding="utf-8").strip())
+    assert line["type"] == "order_sl_tp_updated"
+    assert line["data"]["kind"] == "tp"
+    assert line["data"]["old"] == 105.0
+    assert line["data"]["new"] == 107.5
+
+
+def test_order_sl_tp_updated_roundtrips_through_parquet(tmp_path: Path) -> None:
+    log = EventLog()
+    log.order_sl_tp_updated(
+        _t(0),
+        {"parent_id": 1, "child_id": 2, "kind": "sl", "old": 95.0, "new": 96.5},
+    )
+    path = tmp_path / "modify.parquet"
+    log.to_parquet(path)
+    df = pl.read_parquet(path)
+    assert df["type"].to_list() == ["order_sl_tp_updated"]
+    payload = json.loads(df["data"][0])
+    assert payload["kind"] == "sl"
+    assert payload["new"] == 96.5
 
 
 def test_log_is_truly_append_only_no_pop_or_clear() -> None:

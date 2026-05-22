@@ -241,6 +241,82 @@ class SimulatedBroker:
         for child_id in self._all_child_ids(order_id):
             self._mark_cancelled(child_id)
 
+    # ─── bracket-child modification (Phase 5c Part 2) ──────────────────────
+
+    def modify_bracket_child(
+        self,
+        parent_id: int,
+        *,
+        time: datetime,
+        new_stop: float | None = None,
+        new_limit: float | None = None,
+    ) -> tuple[int, str, float, float]:
+        """Modify SL (`new_stop`) or TP (`new_limit`) of the bracket child
+        belonging to `parent_id`. Exactly one of `new_stop` / `new_limit` must
+        be set.
+
+        Returns ``(child_id, kind, old_price, new_price)`` where ``kind`` is
+        ``"sl"`` (STOP child) or ``"tp"`` (LIMIT child).
+
+        Look-ahead safety: the modified child's ``time`` is set to the
+        caller-supplied ``time`` (typically ``ctx.now`` at callback-time),
+        so the existing matcher-eligibility check ``order.time <= s1_bar.time``
+        excludes it from this 1s-bar's match step and lets the *next* 1s-bar
+        match against the new price. There is no in-place rewind of a fill
+        that already happened earlier in the loop.
+
+        Raises:
+            KeyError: if ``parent_id`` doesn't exist.
+            ValueError: if both / neither of ``new_stop`` / ``new_limit`` set,
+                if the parent has no matching bracket child, or if the
+                targeted child is already FILLED / CANCELLED.
+        """
+        if (new_stop is None) == (new_limit is None):
+            raise ValueError(
+                "modify_bracket_child: exactly one of new_stop / new_limit must be set"
+            )
+        if parent_id not in self._orders:
+            raise KeyError(f"unknown parent order id {parent_id}")
+
+        want_type = OrderType.STOP if new_stop is not None else OrderType.LIMIT
+        kind = "sl" if new_stop is not None else "tp"
+        child_id = self._find_bracket_child(parent_id, want_type)
+        if child_id is None:
+            raise ValueError(
+                f"modify_bracket_child: parent {parent_id} has no {kind.upper()} "
+                f"child (no {want_type.value} order with parent_id={parent_id})"
+            )
+
+        child = self._orders[child_id]
+        if child.status in (OrderStatus.FILLED, OrderStatus.CANCELLED, OrderStatus.REJECTED):
+            raise ValueError(
+                f"modify_bracket_child: child {child_id} is {child.status.value}, "
+                "cannot modify a terminal-state order"
+            )
+
+        if new_stop is not None:
+            assert child.stop_price is not None
+            old_price = child.stop_price
+            new_price = new_stop
+            self._orders[child_id] = _with_prices_and_time(
+                child, time=time, stop_price=new_stop, limit_price=child.limit_price
+            )
+        else:
+            assert new_limit is not None
+            assert child.limit_price is not None
+            old_price = child.limit_price
+            new_price = new_limit
+            self._orders[child_id] = _with_prices_and_time(
+                child, time=time, stop_price=child.stop_price, limit_price=new_limit
+            )
+        return child_id, kind, old_price, new_price
+
+    def _find_bracket_child(self, parent_id: int, child_type: OrderType) -> int | None:
+        for oid, order in self._orders.items():
+            if order.parent_id == parent_id and order.type is child_type:
+                return oid
+        return None
+
     # ─── fill application ──────────────────────────────────────────────
 
     def apply_fill(self, fill: Fill) -> Trade | None:
@@ -434,6 +510,32 @@ def _with_status(order: Order, status: OrderStatus) -> Order:
         limit_price=order.limit_price,
         stop_price=order.stop_price,
         status=status,
+        parent_id=order.parent_id,
+        linked_oco_id=order.linked_oco_id,
+        stop_triggered=order.stop_triggered,
+    )
+
+
+def _with_prices_and_time(
+    order: Order,
+    *,
+    time: datetime,
+    stop_price: float | None,
+    limit_price: float | None,
+) -> Order:
+    """Return a copy of `order` with new stop/limit prices and a refreshed
+    `time` field (used by `modify_bracket_child` to enforce look-ahead
+    safety through the existing matcher-eligibility filter)."""
+    return Order(
+        id=order.id,
+        time=time,
+        symbol=order.symbol,
+        side=order.side,
+        qty=order.qty,
+        type=order.type,
+        limit_price=limit_price,
+        stop_price=stop_price,
+        status=order.status,
         parent_id=order.parent_id,
         linked_oco_id=order.linked_oco_id,
         stop_triggered=order.stop_triggered,

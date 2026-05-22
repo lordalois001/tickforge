@@ -50,6 +50,8 @@ from PySide6.QtWidgets import (
 )
 
 from tradeview.backtest.engine import BacktestResult
+from tradeview.backtest.event_log import EventLog, EventType
+from tradeview.backtest.types import Trade
 from tradeview.config import get_settings
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
@@ -63,9 +65,13 @@ from tradeview.gui.panes.chart_pane import ChartPane
 from tradeview.gui.panes.equity_curve_pane import EquityCurvePane
 from tradeview.gui.panes.oscillator_pane import OscillatorPane
 from tradeview.gui.panes.volume_pane import VolumePane
-from tradeview.gui.replay.controller import ReplayController
+from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
 from tradeview.gui.replay.indicator_series import compute_indicator_series
 from tradeview.gui.replay.runner import BacktestRunner, RunConfig
+from tradeview.gui.replay.trade_replay_controller import (
+    TradeReplayConfig,
+    TradeReplayController,
+)
 from tradeview.gui.theme import colors, fonts
 from tradeview.gui.widgets.bottom_tabs import BottomTabs
 from tradeview.gui.widgets.cache_hit_replay_dialog import (
@@ -245,6 +251,19 @@ class MainWindow(QMainWindow):
         # around so the replay can resolve `current_idx -> bar`.
         self._replay_bars: list[Bar] = []
 
+        # ─── Trade-Replay-Mode (Phase 5c Part 2) ─────────────────────
+        self._trade_replay_controller: TradeReplayController | None = None
+        # Latest clicked trade — tests + the trade-replay handler use
+        # this; set by `_on_trade_replay_requested`.
+        self._last_trade_replay_request: Trade | None = None
+        # SL/TP histories extracted from the event log when a replay is
+        # entered — exposed to external consumers (tooltip widgets).
+        self._trade_replay_sl_history: list[tuple[datetime, float]] = []
+        self._trade_replay_tp_history: list[tuple[datetime, float]] = []
+        # Holder for the in-flight S1-bar fetch task (kept reachable so
+        # the garbage collector doesn't cancel a pending fetch).
+        self._trade_replay_fetch_task: asyncio.Task[None] | None = None
+
         # ─── status bar ──────────────────────────────────────────────
         status = QStatusBar(self)
         # Bigger, more legible mono font for the bar — moved up from
@@ -293,6 +312,10 @@ class MainWindow(QMainWindow):
         self.optimizer_tab.optimizerStopRequested.connect(self._on_optimizer_stop_requested)
         self.optimizer_tab.replayRequested.connect(self._on_optimizer_replay_requested)
         self.optimizer_tab.set_dashboard_handler(self._on_optimizer_dashboard_clicked)
+
+        # Trade-Replay wiring (Phase 5c Part 2).
+        self.trade_list_view.tradeReplayRequested.connect(self._on_trade_replay_requested)
+        self.replay_controls.exitTradeReplayRequested.connect(self._on_exit_trade_replay_requested)
 
         # ─── restore persisted geometry / state ──────────────────────
         self._restore_geometry()
@@ -670,6 +693,184 @@ class MainWindow(QMainWindow):
     def _on_run_failed(self, message: str) -> None:
         self.strategy_tester_tab.set_run_state(RunState.FAILED, message)
 
+    def _on_trade_replay_requested(self, trade: Trade) -> None:
+        """Sync signal-receiver for ``TradeListView.tradeReplayRequested``.
+
+        Records the latest request synchronously (tests + UI both
+        observe the side effect immediately) and schedules the async
+        S1-bar fetch via :meth:`_begin_trade_replay`.
+        """
+        self._last_trade_replay_request = trade
+        try:
+            self._trade_replay_fetch_task = asyncio.ensure_future(self._begin_trade_replay(trade))
+        except RuntimeError:
+            # No running event loop (e.g. unit-test environment without
+            # qasync). Tests that need the async path call
+            # `_enter_trade_replay` directly with pre-built bars.
+            _log.debug("gui.trade_replay.no_event_loop")
+
+    async def _begin_trade_replay(self, trade: Trade) -> None:
+        """Async: fetch S1 bars for the trade's window and hand off to
+        :meth:`_enter_trade_replay`.
+
+        Window: ``[trade.entry.time - lead, trade.exit.time + tail]``
+        where lead/tail = max(60 s, 10x / 5x primary_tf.seconds). Tight
+        enough that the fetch is cheap; loose enough for ~1 primary-TF
+        bar of context on each side.
+        """
+        if self.replay_controller.result is None or not self._replay_bars:
+            return
+
+        primary_tf = self._replay_bars[0].timeframe
+        lead = timedelta(seconds=max(60, 10 * primary_tf.seconds))
+        tail = timedelta(seconds=max(60, 5 * primary_tf.seconds))
+        window_start = trade.entry.time - lead
+        window_end = trade.exit.time + tail
+
+        try:
+            async with BarRepository.from_settings() as repo:
+                s1_df = await repo.get_bars(
+                    trade.entry.symbol, Timeframe.S1, window_start, window_end
+                )
+        except Exception:
+            _log.exception("gui.trade_replay.s1_fetch_failed")
+            return
+
+        if s1_df.height == 0:
+            _log.warning(
+                "gui.trade_replay.no_s1_bars",
+                symbol=trade.entry.symbol,
+                start=window_start.isoformat(),
+                end=window_end.isoformat(),
+            )
+            return
+
+        s1_bars = list(TickAggregator.iter_bars(s1_df))
+        self._enter_trade_replay(trade, s1_bars=s1_bars, primary_tf=primary_tf)
+
+    def _enter_trade_replay(
+        self,
+        trade: Trade,
+        *,
+        s1_bars: list[Bar],
+        primary_tf: Timeframe,
+        autoplay: bool = True,
+    ) -> None:
+        """Sync core of the trade-replay bootstrap.
+
+        Pure state mutation + signal wiring. Tests bypass the async
+        repo fetch by calling this directly with hand-crafted 1s bars.
+        """
+        if self.replay_controller.result is None:
+            return
+        sl_history, tp_history = _extract_sl_tp_history(
+            self.replay_controller.result.event_log, trade
+        )
+        self._trade_replay_sl_history = sl_history
+        self._trade_replay_tp_history = tp_history
+
+        # Pause the full-replay timer so the two surfaces don't race
+        # the chart pane.
+        if self.replay_controller.is_playing:
+            self.replay_controller.pause()
+
+        self.chart_pane.enter_trade_replay_mode(trade)
+
+        # Pin the chart view to the trade window so the forming bar
+        # grows visibly to the right (rather than the X axis collapsing
+        # every tick to the latest single-candle span).
+        x_min = s1_bars[0].time
+        x_max = s1_bars[-1].time
+        prices = [b.high for b in s1_bars] + [b.low for b in s1_bars]
+        prices.extend([trade.entry.price, trade.exit.price])
+        if sl_history:
+            prices.extend(p for _, p in sl_history)
+        if tp_history:
+            prices.extend(p for _, p in tp_history)
+        self.chart_pane.set_replay_view_range(
+            x_min=x_min,
+            x_max=x_max,
+            y_min=min(prices),
+            y_max=max(prices),
+        )
+
+        # Pre-seed the SL/TP lines with the *initial* history values so
+        # the user sees the bracket the moment they enter trade-replay,
+        # even though the controller's first tickChanged is at idx 0 —
+        # which is before trade.entry.time (the window leads the entry
+        # by `lead`), so the controller wouldn't emit slLevelChanged
+        # until the playhead crosses entry. Without this preview the
+        # chart looks bracket-less until ~lead seconds into playback.
+        if sl_history:
+            self.chart_pane.set_replay_sl_level(sl_history[0][1])
+        if tp_history:
+            self.chart_pane.set_replay_tp_level(tp_history[0][1])
+
+        cfg = TradeReplayConfig(
+            trade=trade,
+            s1_bars=s1_bars,
+            higher_timeframe=primary_tf,
+            sl_history=tuple(sl_history),
+            tp_history=tuple(tp_history),
+        )
+
+        # Tear down any previous trade replay before instantiating a
+        # fresh controller — the user may have clicked ▶ on a different
+        # trade without exiting the prior replay.
+        if self._trade_replay_controller is not None:
+            self._trade_replay_controller.pause()
+            self._trade_replay_controller.deleteLater()
+
+        ctrl = TradeReplayController(self)
+        ctrl.formingBarChanged.connect(self._on_trade_replay_forming_bar)
+        ctrl.slLevelChanged.connect(self._on_trade_replay_sl_changed)
+        ctrl.tpLevelChanged.connect(self._on_trade_replay_tp_changed)
+        ctrl.tickChanged.connect(self._on_trade_replay_tick)
+        ctrl.set_speed(ReplaySpeed.TEN)
+        # Publish the controller BEFORE load() so the slots fired during
+        # `load()` (formingBarChanged, slLevelChanged, tickChanged) see
+        # `self._trade_replay_controller is not None` — without this the
+        # initial chart-pane refresh is silently dropped and the chart
+        # keeps showing the pre-replay candle set.
+        self._trade_replay_controller = ctrl
+        self.replay_controls.set_trade_replay_mode(True, trade_ctrl=ctrl)
+        ctrl.load(cfg)
+        if autoplay:
+            ctrl.play()
+
+    def _on_trade_replay_forming_bar(self, _bar: Bar | None) -> None:
+        """Per-tick chart refresh while a Trade-Replay is active."""
+        ctrl = self._trade_replay_controller
+        if ctrl is None:
+            return
+        self.chart_pane.set_replay_candles(ctrl.closed_higher_tf_bars, ctrl.forming_bar)
+
+    def _on_trade_replay_tick(self, idx: int) -> None:
+        """Drive the ReplayControls slider/time label from the trade
+        controller while a Trade-Replay is active."""
+        ctrl = self._trade_replay_controller
+        if ctrl is None:
+            return
+        time_str = ctrl.current_time().strftime("%Y-%m-%d %H:%M:%S")
+        self.replay_controls.set_trade_replay_position(
+            time_str=time_str, idx=idx, total=ctrl.total_bars
+        )
+
+    def _on_trade_replay_sl_changed(self, price: float, _time: datetime) -> None:
+        self.chart_pane.set_replay_sl_level(price)
+
+    def _on_trade_replay_tp_changed(self, price: float, _time: datetime) -> None:
+        self.chart_pane.set_replay_tp_level(price)
+
+    def _on_exit_trade_replay_requested(self) -> None:
+        """Tear down Trade-Replay-Mode and return to the full-replay view."""
+        if self._trade_replay_controller is not None:
+            self._trade_replay_controller.pause()
+            self._trade_replay_controller.deleteLater()
+            self._trade_replay_controller = None
+        self.chart_pane.exit_trade_replay_mode()
+        self.replay_controls.set_trade_replay_mode(False)
+
     def _on_replay_tick(self, idx: int) -> None:
         if not self._replay_bars:
             return
@@ -935,3 +1136,55 @@ class MainWindow(QMainWindow):
             size = optimizer.space.size()
             return size if size is not None else request.n_trials
         return request.n_trials
+
+
+# ─── Phase 5c Part 2 helpers ────────────────────────────────────────────────
+
+
+def _extract_sl_tp_history(
+    event_log: EventLog,
+    trade: Trade,
+) -> tuple[list[tuple[datetime, float]], list[tuple[datetime, float]]]:
+    """Pull the SL / TP timelines for ``trade`` out of the run's event log.
+
+    Seeds from the ``BRACKET_SUBMITTED`` event whose ``parent_id`` matches
+    ``trade.entry.order_id`` (initial SL = ``stop_price``, initial TP =
+    ``target_price``). Then appends each ``ORDER_SL_TP_UPDATED`` for the
+    same parent in chronological order. The bracket-submit event is the
+    primary seed because that's the actual submit-time value; the
+    fallback ``modify.old`` only kicks in if no ``BRACKET_SUBMITTED``
+    event is present (e.g. brackets placed before this event type
+    existed).
+
+    Returns ``(sl_history, tp_history)`` sorted ascending by time.
+    """
+    sl_history: list[tuple[datetime, float]] = []
+    tp_history: list[tuple[datetime, float]] = []
+    parent_id = trade.entry.order_id
+
+    for event in event_log:
+        if (
+            event.type is EventType.BRACKET_SUBMITTED
+            and int(event.data.get("parent_id", -1)) == parent_id
+        ):
+            if not sl_history:
+                sl_history.append((event.time, float(event.data["stop_price"])))
+            if not tp_history:
+                tp_history.append((event.time, float(event.data["target_price"])))
+            continue
+        if event.type is not EventType.ORDER_SL_TP_UPDATED:
+            continue
+        if int(event.data.get("parent_id", -1)) != parent_id:
+            continue
+        kind = event.data.get("kind")
+        new_price = float(event.data["new"])
+        old_price = float(event.data["old"])
+        if kind == "sl":
+            if not sl_history:
+                sl_history.append((trade.entry.time, old_price))
+            sl_history.append((event.time, new_price))
+        elif kind == "tp":
+            if not tp_history:
+                tp_history.append((trade.entry.time, old_price))
+            tp_history.append((event.time, new_price))
+    return sl_history, tp_history

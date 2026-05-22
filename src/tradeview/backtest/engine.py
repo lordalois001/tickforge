@@ -165,8 +165,12 @@ class BacktestEngine:
             initial_cash=initial_cash,
             commission=commission_model,
         )
-        ctx = BacktestContext(broker=broker, allowed_timeframes=tuple(strategy.timeframes))
         event_log = EventLog()
+        ctx = BacktestContext(
+            broker=broker,
+            allowed_timeframes=tuple(strategy.timeframes),
+            event_log=event_log,
+        )
         builders: dict[Timeframe, BarBuilder] = {
             tf: BarBuilder(symbol=symbol_info.symbol, timeframe=tf) for tf in strategy.timeframes
         }

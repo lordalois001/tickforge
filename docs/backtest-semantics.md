@@ -131,6 +131,29 @@ short:
 * **Long**: SL < entry < TP. `bar.low ≤ SL` AND `bar.high ≥ TP` → fill SL.
 * **Short**: TP < entry < SL. `bar.low ≤ TP` AND `bar.high ≥ SL` → fill SL.
 
+### Modifying SL / TP (Phase 5c+)
+
+`ctx.modify_sl(parent_id, new_sl)` and `ctx.modify_tp(parent_id, new_tp)` mutate
+the active bracket child's price and refresh its `order.time` to `ctx.now`. The
+look-ahead and "old vs new could both have fired" conflicts that one might
+worry about are **structurally impossible** under the engine loop, not just
+defended against — they collapse because of the ordering pinned in CLAUDE.md →
+Strategy-Lifecycle:
+
+1. Per 1s bar, **matching** runs first using the current pending state.
+2. Strategy callbacks (`on_bar`, `on_bar_update`) run **after** matching.
+3. A modify call can therefore only happen on a child that **wasn't filled** by
+   step 1 — if the old price had triggered, the child is already FILLED, its
+   OCO sibling CANCELLED, and `modify_*` raises `ValueError`.
+4. The new price takes `order.time = ctx.now = s1_bar.time + 1s`, so the next
+   matching pass (the *following* 1s bar) is the first one eligible to fill at
+   the new price — never the bar the modify happened in.
+
+The conservative "take the worse fill" rule from `Same-bar conflict` above
+applies between SL and TP of one bracket; it doesn't extend to old/new of one
+modified child because that pair can never coexist as pending in the same
+match call.
+
 ## Slippage and commission
 
 Slippage is applied to the *reference* fill price (the open, the limit, or the

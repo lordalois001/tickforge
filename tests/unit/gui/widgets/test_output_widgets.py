@@ -144,6 +144,87 @@ def test_trade_list_clear(qapp: object) -> None:
     assert view._table.rowCount() == 0  # type: ignore[attr-defined]
 
 
+# ─── TradeListView play-icon + tradeReplayRequested (Phase 5c Part 2) ─────
+
+
+def test_trade_list_play_icon_column_exists_per_row(qapp: object) -> None:
+    """Every visible row gets a ▶ play-icon item in column 0."""
+    view = TradeListView()
+    view.load_trades(_trades_sample())
+    for r in range(view._table.rowCount()):  # type: ignore[attr-defined]
+        play_item = view._table.item(r, 0)  # type: ignore[attr-defined]
+        assert play_item is not None
+        # icon set + non-empty tooltip
+        assert not play_item.icon().isNull()
+        assert play_item.toolTip() == "Replay this trade"
+
+
+def test_trade_list_click_play_emits_trade_replay_requested(qapp: object) -> None:
+    view = TradeListView()
+    trades = _trades_sample()
+    view.load_trades(trades)
+    captured: list[Trade] = []
+    view.tradeReplayRequested.connect(captured.append)
+
+    # Click play on row 1 (the middle trade).
+    view._on_cell_clicked(1, 0)  # type: ignore[attr-defined]
+    assert len(captured) == 1
+    assert captured[0] is trades[1]
+
+
+def test_trade_list_click_non_play_column_does_not_emit(qapp: object) -> None:
+    view = TradeListView()
+    view.load_trades(_trades_sample())
+    captured: list[Trade] = []
+    view.tradeReplayRequested.connect(captured.append)
+
+    # Click on a different column — should not trigger replay.
+    for col in (1, 2, 3, 4, 5, 6, 7, 8):
+        view._on_cell_clicked(0, col)  # type: ignore[attr-defined]
+    assert captured == []
+
+
+def test_trade_list_play_resolves_filtered_row_to_correct_trade(qapp: object) -> None:
+    """After a filter narrows the table, the row indexes shift —
+    clicking play on row 0 must still emit the right trade."""
+    view = TradeListView()
+    trades = _trades_sample()  # [win, loss, win]
+    view.load_trades(trades)
+    view.set_filter(TradeFilter.LOSSY)
+    captured: list[Trade] = []
+    view.tradeReplayRequested.connect(captured.append)
+
+    # Only one row visible — the loss-trade (index 1 in original list).
+    assert view._table.rowCount() == 1  # type: ignore[attr-defined]
+    view._on_cell_clicked(0, 0)  # type: ignore[attr-defined]
+    assert captured == [trades[1]]
+
+
+def test_trade_list_play_resolves_replay_cursor_sliced_row(qapp: object) -> None:
+    """Same idea but the slice comes from the replay cursor."""
+    view = TradeListView()
+    trades = _trades_sample()
+    view.load_trades(trades)
+    view.set_replay_position(_t(60))  # only trades[0] visible
+    captured: list[Trade] = []
+    view.tradeReplayRequested.connect(captured.append)
+
+    view._on_cell_clicked(0, 0)  # type: ignore[attr-defined]
+    assert captured == [trades[0]]
+
+
+def test_trade_list_play_on_empty_row_is_a_noop(qapp: object) -> None:
+    """Clicking a row outside the visible set must not crash or emit."""
+    view = TradeListView()
+    view.load_trades(_trades_sample())
+    captured: list[Trade] = []
+    view.tradeReplayRequested.connect(captured.append)
+
+    view._on_cell_clicked(99, 0)  # type: ignore[attr-defined]
+    view._on_cell_clicked(-1, 0)  # type: ignore[attr-defined]
+    assert captured == []
+
+
 # ─── OrderBookStub ────────────────────────────────────────────────────────
 
 
