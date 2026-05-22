@@ -208,10 +208,14 @@ def test_speed_change_while_playing_restarts_timer(qapp: object) -> None:
     ctrl.play()
     ctrl.set_speed(ReplaySpeed.HUNDRED)  # 16ms x 16 bars/tick
     _spin(200)
-    # After 200ms at HUNDRED we should be well past index 16. The
-    # threshold is intentionally generous to absorb the offscreen
-    # platform's timing jitter under heavy parallel test loads.
-    assert ctrl.current_idx > 16, f"timer didn't restart at new speed; idx={ctrl.current_idx}"
+    # After 200ms at HUNDRED we expect at least one HUNDRED-size tick
+    # (16 bars/tick). At HALF (2000ms interval) the timer would not
+    # have fired at all in 200ms, so this assertion still discriminates
+    # between the two speeds even when the runner only manages a single
+    # tick within the wait window -- which is what slow GH-Actions
+    # hardware does, hitting idx=16 exactly. The previous `> 16` made
+    # the test a 1-bar boundary flake (PR #22 CI hit it).
+    assert ctrl.current_idx >= 16, f"timer didn't restart at new speed; idx={ctrl.current_idx}"
     ctrl.pause()
 
 
