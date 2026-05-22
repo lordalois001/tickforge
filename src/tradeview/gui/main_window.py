@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 )
 
 from tradeview.backtest.engine import BacktestResult
+from tradeview.backtest.types import Trade
 from tradeview.config import get_settings
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.aggregation.tick_aggregator import TickAggregator
@@ -293,6 +294,12 @@ class MainWindow(QMainWindow):
         self.optimizer_tab.optimizerStopRequested.connect(self._on_optimizer_stop_requested)
         self.optimizer_tab.replayRequested.connect(self._on_optimizer_replay_requested)
         self.optimizer_tab.set_dashboard_handler(self._on_optimizer_dashboard_clicked)
+
+        # Trade-Replay wiring (Phase 5c Part 2). The TradeListView ▶ icon
+        # emits the Trade clicked; we route it to a stub handler here.
+        # Commit 7 will wire it to TradeReplayController; Commit 8 will
+        # build out the ChartPane Trade-Replay-Mode UI.
+        self.trade_list_view.tradeReplayRequested.connect(self._on_trade_replay_requested)
 
         # ─── restore persisted geometry / state ──────────────────────
         self._restore_geometry()
@@ -669,6 +676,17 @@ class MainWindow(QMainWindow):
 
     def _on_run_failed(self, message: str) -> None:
         self.strategy_tester_tab.set_run_state(RunState.FAILED, message)
+
+    def _on_trade_replay_requested(self, trade: Trade) -> None:
+        """Handle a ▶-click on a trade row.
+
+        Phase 5c Part 2 Commit 6 stub: the signal is wired, the receiver
+        records the latest requested trade so tests + the next commits
+        can pick it up. Commit 7 will replace the body with the actual
+        TradeReplayController bootstrap; Commit 8 will add the chart-
+        pane Trade-Replay-Mode UI.
+        """
+        self._last_trade_replay_request: Trade | None = trade
 
     def _on_replay_tick(self, idx: int) -> None:
         if not self._replay_bars:

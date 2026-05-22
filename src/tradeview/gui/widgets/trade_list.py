@@ -2,6 +2,9 @@
 
 Shows the trades up to the current replay cursor in a sortable table:
 
+* ``▶`` — replay-this-trade play button (Phase 5c Part 2). Click emits
+  ``tradeReplayRequested(Trade)``; MainWindow picks it up and switches
+  the chart into Trade-Replay mode.
 * ``#`` — 1-based index in the original trade order
 * ``Entry time`` — UTC, formatted as ``YYYY-MM-DD HH:MM:SS``
 * ``Side`` — ``Long`` / ``Short``
@@ -23,7 +26,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 
-from PySide6.QtCore import Qt
+import qtawesome as qta
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -49,6 +53,7 @@ class TradeFilter(StrEnum):
 
 
 _COLUMNS: tuple[str, ...] = (
+    "",  # play button
     "#",
     "Entry time",
     "Side",
@@ -58,6 +63,7 @@ _COLUMNS: tuple[str, ...] = (
     "P&L",
     "Duration",
 )
+_PLAY_COL: int = 0
 
 
 def _format_duration(seconds: float) -> str:
@@ -74,6 +80,13 @@ def _format_price(price: float) -> str:
 
 class TradeListView(QWidget):
     """Filterable, replay-cursor-aware trade table."""
+
+    tradeReplayRequested = Signal(object)  # noqa: N815 — Qt signal convention
+    """Emitted with the clicked ``Trade`` when the user activates the ▶
+    button on a row. The MainWindow listens for this and switches the
+    chart into Trade-Replay mode. Payload type: ``Trade`` (declared as
+    ``object`` because Qt prefers PyObject-typed signals for non-Qt
+    payloads — same convention as ``OptimizerTab.replayRequested``)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -103,12 +116,22 @@ class TradeListView(QWidget):
         self._table.setAlternatingRowColors(True)
         h = self._table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        h.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        h.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(_PLAY_COL, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)  # #
+        h.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)  # Qty
+        self._table.cellClicked.connect(self._on_cell_clicked)
         outer.addWidget(self._table, 1)
+
+        # Cached so single-replace icon construction doesn't allocate
+        # every refresh — qta.icon is mildly expensive (renders SVG).
+        self._play_icon = qta.icon("mdi.play", color=colors.accent_primary)
 
         self._full_trades: list[Trade] = []
         self._cutoff: datetime | None = None
+        # row-index → Trade map kept in lockstep with `_refresh` so the
+        # cellClicked handler can resolve the click back to a Trade
+        # without recomputing filters.
+        self._row_to_trade: list[Trade] = []
 
     # ─── public API ──────────────────────────────────────────────────────
 
@@ -126,6 +149,7 @@ class TradeListView(QWidget):
     def clear(self) -> None:
         self._full_trades = []
         self._cutoff = None
+        self._row_to_trade = []
         self._table.setRowCount(0)
         self._count_label.setText("0 trades")
 
@@ -151,6 +175,12 @@ class TradeListView(QWidget):
     def _on_filter_changed(self, _idx: int) -> None:
         self._refresh()
 
+    def _on_cell_clicked(self, row: int, col: int) -> None:
+        if col != _PLAY_COL:
+            return
+        if 0 <= row < len(self._row_to_trade):
+            self.tradeReplayRequested.emit(self._row_to_trade[row])
+
     def _visible_trades(self) -> list[tuple[int, Trade]]:
         out: list[tuple[int, Trade]] = []
         f = self.filter
@@ -166,25 +196,32 @@ class TradeListView(QWidget):
 
     def _refresh(self) -> None:
         rows = self._visible_trades()
+        self._row_to_trade = [t for _, t in rows]
         self._table.setRowCount(len(rows))
         for r, (number, trade) in enumerate(rows):
-            self._set_cell(r, 0, str(number))
-            self._set_cell(r, 1, trade.entry.time.strftime("%Y-%m-%d %H:%M:%S"))
+            play_item = QTableWidgetItem()
+            play_item.setIcon(self._play_icon)
+            play_item.setToolTip("Replay this trade")
+            play_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._table.setItem(r, _PLAY_COL, play_item)
+            self._set_cell(r, 1, str(number))
+            self._set_cell(r, 2, trade.entry.time.strftime("%Y-%m-%d %H:%M:%S"))
             side_word = "Long" if trade.side is OrderSide.BUY else "Short"
-            self._set_cell(r, 2, side_word)
-            self._set_cell(r, 3, str(trade.qty))
-            self._set_cell(r, 4, _format_price(trade.entry.price))
-            self._set_cell(r, 5, _format_price(trade.exit.price))
+            self._set_cell(r, 3, side_word)
+            self._set_cell(r, 4, str(trade.qty))
+            self._set_cell(r, 5, _format_price(trade.entry.price))
+            self._set_cell(r, 6, _format_price(trade.exit.price))
             pnl = trade.gross_pnl
             pnl_item = QTableWidgetItem(f"{'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}")
             pnl_item.setForeground(QBrush(QColor(colors.bullish if pnl >= 0 else colors.bearish)))
             pnl_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self._table.setItem(r, 6, pnl_item)
-            self._set_cell(r, 7, _format_duration(trade.duration_seconds))
+            self._table.setItem(r, 7, pnl_item)
+            self._set_cell(r, 8, _format_duration(trade.duration_seconds))
         self._count_label.setText(f"{len(rows)} trade{'s' if len(rows) != 1 else ''}")
 
     def _set_cell(self, row: int, col: int, text: str) -> None:
         item = QTableWidgetItem(text)
-        if col in {3, 4, 5, 7}:
+        # Right-align numeric columns: Qty (4), Entry (5), Exit (6), Duration (8).
+        if col in {4, 5, 6, 8}:
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._table.setItem(row, col, item)

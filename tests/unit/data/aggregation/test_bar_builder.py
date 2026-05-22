@@ -381,7 +381,13 @@ def test_property_ohlc_invariants_via_push_tick(ticks: list[Tick]) -> None:
     assert isclose(bar.high, max(prices))  # type: ignore[type-var]
     assert isclose(bar.low, min(prices))  # type: ignore[type-var]
     assert isclose(bar.volume, sum(vols))  # type: ignore[arg-type]
-    assert bar.low <= bar.vwap <= bar.high
+    # VWAP can land an ulp outside [low, high] due to FP rounding in the
+    # divide; clamp with isclose so degenerate single-price seeds like
+    # `[(1.9, 1), (1.9, 2)]` → vwap=1.8999999999999997 don't flake the
+    # property test.
+    assert bar.vwap is not None
+    assert bar.low <= bar.vwap or isclose(bar.low, bar.vwap)
+    assert bar.vwap <= bar.high or isclose(bar.vwap, bar.high)
 
 
 @given(_ticks_spanning_a_minute())

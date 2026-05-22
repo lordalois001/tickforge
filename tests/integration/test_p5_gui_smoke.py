@@ -24,6 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from tradeview.backtest.engine import BacktestEngine, BacktestResult
+from tradeview.backtest.types import Fill, OrderSide, Trade
 from tradeview.data.aggregation.bar_builder import BarBuilder
 from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
 from tradeview.gui.app import bootstrap
@@ -237,3 +238,41 @@ def test_optimizer_stop_handler_no_op_when_idle(qapp: QApplication) -> None:
     Stop-click."""
     win = MainWindow()
     win._on_optimizer_stop_requested()  # type: ignore[attr-defined]
+
+
+# ─── Phase 5c Part 2: Trade-Replay signal wiring ─────────────────────────
+
+
+def test_trade_list_play_routes_into_main_window_handler(qapp: QApplication) -> None:
+    """Confirm the ▶-click signal reaches MainWindow's handler.
+
+    Commit 6 wires `TradeListView.tradeReplayRequested` →
+    `MainWindow._on_trade_replay_requested`. We assert the handler
+    receives the clicked Trade so Commit 7's bootstrap drops in cleanly.
+    """
+    win = MainWindow()
+
+    def _fill(side: OrderSide, price: float, time: datetime) -> Fill:
+        return Fill(
+            order_id=1,
+            time=time,
+            symbol="ES",
+            side=side,
+            qty=1,
+            price=price,
+            commission=0.0,
+            slippage=0.0,
+        )
+
+    trade = Trade(
+        entry=_fill(OrderSide.BUY, 100.0, _t(0)),
+        exit=_fill(OrderSide.SELL, 105.0, _t(60)),
+        qty=1,
+        point_value=50.0,
+    )
+    win.trade_list_view.load_trades([trade])
+
+    # Simulate the ▶-click via the view's internal handler — exactly what
+    # the cellClicked signal would call.
+    win.trade_list_view._on_cell_clicked(0, 0)  # type: ignore[attr-defined]
+    assert getattr(win, "_last_trade_replay_request", None) is trade
