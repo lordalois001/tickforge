@@ -60,11 +60,9 @@ from tradeview.data.storage.optimizer_repository import OptimizerRepository
 from tradeview.data.storage.repository import BarRepository
 from tradeview.data.types import Bar, Timeframe
 from tradeview.discovery.registry import Registry
-from tradeview.gui.chart.trade_markers import TradeMarkerOverlay
-from tradeview.gui.panes.chart_pane import ChartPane
+from tradeview.gui.chart_view import ChartView
 from tradeview.gui.panes.equity_curve_pane import EquityCurvePane
 from tradeview.gui.panes.oscillator_pane import OscillatorPane
-from tradeview.gui.panes.volume_pane import VolumePane
 from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
 from tradeview.gui.replay.indicator_series import compute_indicator_series
 from tradeview.gui.replay.runner import BacktestRunner, RunConfig
@@ -165,16 +163,18 @@ class MainWindow(QMainWindow):
         central_layout.setSpacing(0)
         central_layout.addWidget(self.top_bar)
 
-        self.chart_pane = ChartPane()
-        # Chart-pane must never compress below 400 px — at smaller sizes
-        # candles render as 1-px lines on tight Y ranges and become
-        # visually useless. The user should drag the splitter handle
-        # to make the chart smaller intentionally, not have it crushed
-        # by other widgets' sizeHints.
-        self.chart_pane.setMinimumHeight(400)
-        self.volume_pane = VolumePane(link_view=self.chart_pane.view_box)
-        self.equity_pane = EquityCurvePane(link_view=self.chart_pane.view_box)
-        self.oscillator_pane = OscillatorPane(link_view=self.chart_pane.view_box)
+        # Chart view: lightweight-charts inside a QWebEngineView. Volume
+        # renders as a sub-pane *inside* the chart (lightweight-charts'
+        # built-in histogram-series-with-scale-margins pattern) so we
+        # no longer mount a separate VolumePane in the splitter.
+        #
+        # The bar_fetcher closure hands lazy-load requests off to a fresh
+        # BarRepository connection. JS calls `bridge.request_more_left`,
+        # the bridge schedules the async fetch through this callable, and
+        # responds with `push_append_left` when the bars arrive.
+        self.chart_view = ChartView(bar_fetcher=self._fetch_bars_for_chart)
+        self.equity_pane = EquityCurvePane(link_view=None)
+        self.oscillator_pane = OscillatorPane(link_view=None)
         # Replay-mode sub-panes start hidden — they only appear after
         # the user finishes a backtest run from the Strategy-Tester tab.
         self.equity_pane.setVisible(False)
@@ -185,21 +185,21 @@ class MainWindow(QMainWindow):
         self.replay_controller = ReplayController(self)
         self.replay_controls = ReplayControls(self.replay_controller, self)
         self.replay_controls.setVisible(False)
-        self.trade_marker_overlay = TradeMarkerOverlay(self.chart_pane)
+        # Trade markers are now pushed through the ChartView bridge —
+        # `chart_view.set_trade_markers(trades)` — so there is no
+        # separate overlay object to construct.
         self._splitter = QSplitter(Qt.Orientation.Vertical)
-        self._splitter.addWidget(self.chart_pane)
-        self._splitter.addWidget(self.volume_pane)
+        self._splitter.addWidget(self.chart_view)
         self._splitter.addWidget(self.equity_pane)
         self._splitter.addWidget(self.oscillator_pane)
-        # Volume sits at ~25% of the chart-stack height (was ~50% in
-        # Phase 4 where stretch-factors fought against the default
-        # equalisation). Concrete sizes are deterministic across show
-        # sequences; the user can drag the handle freely afterwards.
-        self._splitter.setSizes([700, 150, 200, 100])
-        self._splitter.setStretchFactor(0, 5)
-        self._splitter.setStretchFactor(1, 1)
-        self._splitter.setStretchFactor(2, 2)
-        self._splitter.setStretchFactor(3, 1)
+        # Chart dominates; equity + oscillator are accent panes that
+        # only appear after a backtest run. Lightweight-charts handles
+        # its own time-axis cursor + volume sub-pane, so the explicit
+        # X-link the old VolumePane needed is gone.
+        self._splitter.setSizes([700, 200, 100])
+        self._splitter.setStretchFactor(0, 7)
+        self._splitter.setStretchFactor(1, 2)
+        self._splitter.setStretchFactor(2, 1)
 
         # Sidebar for parameter editor — appears once a strategy is
         # selected. Lives in a QGroupBox so it has a labelled border.
@@ -403,8 +403,7 @@ class MainWindow(QMainWindow):
         symbol = self._current_symbol
         tf = self._current_timeframe
         if symbol is None:
-            self.chart_pane.set_empty_state("Pick a symbol from the toolbar to load chart data.")
-            self.volume_pane.set_data(pl.DataFrame())
+            self.chart_view.set_empty_state("Pick a symbol from the toolbar to load chart data.")
             return
         try:
             async with BarRepository.from_settings() as repo:
@@ -426,11 +425,27 @@ class MainWindow(QMainWindow):
         if df.height == 0:
             self._show_no_data(symbol, tf)
             return
-        self.chart_pane.set_data(df)
-        self.volume_pane.set_data(df)
+        self.chart_view.set_data(df, symbol=symbol, timeframe=tf)
         self._range_label.setText(
             f"Range: {df['time'].min()!s}  →  {df['time'].max()!s}   ({df.height:,} bars)"
         )
+
+    async def _fetch_bars_for_chart(
+        self,
+        symbol: str,
+        tf: Timeframe,
+        start: datetime,
+        end: datetime,
+    ) -> pl.DataFrame:
+        """``BarFetcher`` callable handed to ``ChartView`` so it can
+        service lazy-load requests from the JS side.
+
+        Opens its own short-lived ``BarRepository`` connection per
+        call. Cheap enough at the ~200-bar-per-fetch chunk size; if
+        profiling ever flags it we'd swap to a pooled connection.
+        """
+        async with BarRepository.from_settings() as repo:
+            return await repo.get_bars(symbol, tf, start, end)
 
     # ─── slot routers ────────────────────────────────────────────────
 
@@ -484,8 +499,7 @@ class MainWindow(QMainWindow):
             f"    tradeview ingest dukascopy --symbol {symbol} \\\n"
             f"        --path <DATA_DIR> --since YYYY-MM-DD --until YYYY-MM-DD"
         )
-        self.chart_pane.set_empty_state(msg)
-        self.volume_pane.set_data(pl.DataFrame())
+        self.chart_view.set_empty_state(msg)
         self._range_label.setText(f"Range: —  (no bars for {symbol} {tf.value})")
 
     def _show_settings_menu(self) -> None:
@@ -499,10 +513,10 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QMenu  # noqa: PLC0415 — local for laziness
 
         menu = QMenu(self)
-        toggle_volume = QAction("Show Volume Pane", self, checkable=True)
-        toggle_volume.setChecked(self.volume_pane.isVisible())
-        toggle_volume.toggled.connect(self.volume_pane.setVisible)
-        menu.addAction(toggle_volume)
+        # Volume is rendered inside the lightweight-charts surface as a
+        # sub-pane of the candle chart, so the standalone "Show Volume
+        # Pane" toggle is no longer meaningful — the menu now opens
+        # straight on the bottom-panel toggle.
         toggle_tabs = QAction("Show Bottom Panel", self, checkable=True)
         toggle_tabs.setChecked(self.bottom_tabs.isVisible())
         toggle_tabs.toggled.connect(self.bottom_tabs.setVisible)
@@ -806,7 +820,7 @@ class MainWindow(QMainWindow):
         if self.replay_controller.is_playing:
             self.replay_controller.pause()
 
-        self.chart_pane.enter_trade_replay_mode(trade)
+        self.chart_view.enter_trade_replay_mode(trade)
 
         # Pin the chart view to the trade window so the forming bar
         # grows visibly to the right (rather than the X axis collapsing
@@ -819,7 +833,7 @@ class MainWindow(QMainWindow):
             prices.extend(p for _, p in sl_history)
         if tp_history:
             prices.extend(p for _, p in tp_history)
-        self.chart_pane.set_replay_view_range(
+        self.chart_view.set_replay_view_range(
             x_min=x_min,
             x_max=x_max,
             y_min=min(prices),
@@ -834,9 +848,9 @@ class MainWindow(QMainWindow):
         # until the playhead crosses entry. Without this preview the
         # chart looks bracket-less until ~lead seconds into playback.
         if sl_history:
-            self.chart_pane.set_replay_sl_level(sl_history[0][1])
+            self.chart_view.set_replay_sl_level(sl_history[0][1])
         if tp_history:
-            self.chart_pane.set_replay_tp_level(tp_history[0][1])
+            self.chart_view.set_replay_tp_level(tp_history[0][1])
 
         cfg = TradeReplayConfig(
             trade=trade,
@@ -875,7 +889,7 @@ class MainWindow(QMainWindow):
         ctrl = self._trade_replay_controller
         if ctrl is None:
             return
-        self.chart_pane.set_replay_candles(ctrl.closed_higher_tf_bars, ctrl.forming_bar)
+        self.chart_view.set_replay_candles(ctrl.closed_higher_tf_bars, ctrl.forming_bar)
 
     def _on_trade_replay_tick(self, idx: int) -> None:
         """Drive the ReplayControls slider/time label from the trade
@@ -889,10 +903,10 @@ class MainWindow(QMainWindow):
         )
 
     def _on_trade_replay_sl_changed(self, price: float, _time: datetime) -> None:
-        self.chart_pane.set_replay_sl_level(price)
+        self.chart_view.set_replay_sl_level(price)
 
     def _on_trade_replay_tp_changed(self, price: float, _time: datetime) -> None:
-        self.chart_pane.set_replay_tp_level(price)
+        self.chart_view.set_replay_tp_level(price)
 
     def _on_exit_trade_replay_requested(self) -> None:
         """Tear down Trade-Replay-Mode and return to the full-replay view."""
@@ -900,7 +914,7 @@ class MainWindow(QMainWindow):
             self._trade_replay_controller.pause()
             self._trade_replay_controller.deleteLater()
             self._trade_replay_controller = None
-        self.chart_pane.exit_trade_replay_mode()
+        self.chart_view.exit_trade_replay_mode()
         self.replay_controls.set_trade_replay_mode(False)
 
     def _on_replay_tick(self, idx: int) -> None:
@@ -912,7 +926,7 @@ class MainWindow(QMainWindow):
         if self.oscillator_pane.series_ids:
             self.oscillator_pane.set_visible_idx(idx)
         # Trade markers — only those whose exit is <= current bar close.
-        self.trade_marker_overlay.set_trades(self.replay_controller.trades_up_to_idx(idx))
+        self.chart_view.set_trade_markers(self.replay_controller.trades_up_to_idx(idx))
         # Output widgets.
         self.metrics_view.set_replay_position(current_time)
         self.trade_list_view.set_replay_position(current_time)
