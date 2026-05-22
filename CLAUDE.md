@@ -111,15 +111,18 @@ für jeden 1s-Bar:
   1. match_orders(1s_bar, pending) → fills
   2. für jeden fill: broker.apply_fill(fill); event_log.order_filled(...)
   3. BarBuilder.push_bar(1s_bar)         # updates forming higher-TF-bars
-  4. für jede TF in strategy.timeframes:
-       if strategy.uses_bar_updates:
-           on_bar_update(forming_bar, is_closed=False)
-  5. bei TF-Boundary (higher-TF-Bar schließt):
-       if strategy.uses_bar_updates:
-           on_bar_update(closed_bar, is_closed=True)
+  4. für jede TF deren higher-TF-Bar in diesem 1s-Tick schloss (sortiert TF asc):
+       record_bar + indicator_cache.update_for_bar + event_log.bar_close
+       if strategy.uses_bar_updates: on_bar_update(closed_bar, is_closed=True)
        on_bar(closed_bar)                # immer, klassischer Pfad
+  5. für jede TF in strategy.timeframes (sortiert TF asc):
+       if strategy.uses_bar_updates: on_bar_update(forming_bar, is_closed=False)
+       # forming_bar = builder.current() — nach push_bar das NEUE Bucket bei
+       # roll-over, sonst dasselbe Bucket. Skipped wenn current() None ist.
   6. equity-Snapshot bei 1s_bar.close
 ```
+
+**Reihenfolge bei TF-Boundary erklärt:** wenn eine M5-Bar in der aktuellen 1s schließt, sieht eine `uses_bar_updates=True` Strategy nacheinander `on_bar_update(M5_closed, is_closed=True)` → `on_bar(M5_closed)` → `on_bar_update(M5_new_forming, is_closed=False)`. Das ist die richtige Reihenfolge für Trailing-SL: "Bar X final → Reaktion → Bar X+1 startet". Würden wir `is_closed=False` vor `is_closed=True` feuern, würde die Strategy ein neues Bucket sehen bevor sie das alte abschließen kann.
 
 **Default-Verhalten ist close-based.** `Strategy.uses_bar_updates: ClassVar[bool] = False` ist Standard — bestehende Strategien aus Phase 2/3/5 funktionieren unverändert, `on_bar_update` wird nie aufgerufen.
 

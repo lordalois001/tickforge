@@ -304,7 +304,45 @@ class BacktestEngine:
                             strategy.on_start(ctx)
                             on_start_fired = True
                     continue
+                # Phase 5c: opt-in intra-bar callback fires with
+                # is_closed=True immediately before the classic on_bar.
+                # This is the "final form of the bar" signal — Trailing-SL
+                # logic reacts here. Skipped silently for the default
+                # close-based path (uses_bar_updates=False).
+                if strategy.uses_bar_updates:
+                    strategy.on_bar_update(ctx, closed, is_closed=True)
                 strategy.on_bar(ctx, closed)
+
+            # 2b. Phase 5c: per-1s forming-bar updates for every TF the
+            # strategy subscribes to. Fires AFTER any closed-bar events
+            # for this 1s iteration so the order at a TF boundary is:
+            # on_bar_update(closed, is_closed=True) → on_bar(closed) →
+            # on_bar_update(new_forming, is_closed=False). See CLAUDE.md's
+            # Strategy-Lifecycle invariant.
+            #
+            # `builder.current()` returns the post-push_bar bucket — the
+            # newly-opened one when a roll-over happened, the same one
+            # otherwise. close is always the last *completed* 1s tick
+            # (this s1_bar.close), never future data.
+            #
+            # Skipped silently:
+            # - when the strategy doesn't opt in (uses_bar_updates=False),
+            # - during warmup (on_start_fired=False),
+            # - when current() returns None (no state yet — first 1s bar
+            #   of the run, before any bucket exists).
+            if strategy.uses_bar_updates and on_start_fired:
+                for tf in sorted(strategy.timeframes, key=lambda t: t.seconds):
+                    tf_builder = builders.get(tf)
+                    if tf_builder is None:
+                        continue
+                    forming = tf_builder.current()
+                    if forming is None:
+                        continue
+                    # Clock is the s1_bar's close — the latest data the
+                    # strategy is allowed to see in this callback.
+                    ctx.set_clock(s1_bar.time + timedelta(seconds=1))
+                    ctx.set_mark_price(s1_bar.close)
+                    strategy.on_bar_update(ctx, forming, is_closed=False)
 
             # 3. Equity snapshot at the close of this 1s bar.
             bar_close_time = s1_bar.time + timedelta(seconds=1)
