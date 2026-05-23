@@ -221,6 +221,12 @@ class OptimizerTab(QWidget):
         range_box_layout = QVBoxLayout(range_box)
         range_box_layout.setContentsMargins(8, 8, 8, 8)
         self._range_editor = RangeEditor(self)
+        # When any variable row has a non-positive step the Run button
+        # must be disabled with a tooltip naming the offending param --
+        # otherwise the user sees a generic "Invalid range" only after
+        # clicking Run, which is the regression that motivated this
+        # entire fix (German-locale ``0,00001`` parsing to ``0.0``).
+        self._range_editor.validityChanged.connect(self._on_range_validity_changed)
         range_box_layout.addWidget(self._range_editor)
         outer.addWidget(range_box)
 
@@ -345,6 +351,15 @@ class OptimizerTab(QWidget):
             self._stop_btn.setText("Stop")
             self._status_label.setText(message or "Failed.")
         self._refresh_dashboard_btn()
+        # When we return to a non-running state, re-apply the range
+        # validity gate so a stale tooltip / disabled Run button gets
+        # corrected automatically.
+        if state in (
+            OptimizerTabState.IDLE,
+            OptimizerTabState.DONE,
+            OptimizerTabState.FAILED,
+        ):
+            self._on_range_validity_changed(self._range_editor.is_valid())
 
     def reset_for_new_run(self, n_planned_trials: int) -> None:
         """Clear the trials table, reset progress, snapshot config."""
@@ -482,6 +497,28 @@ class OptimizerTab(QWidget):
                 if m.value == data:
                     return m
         return OptimizerMethod.GRID
+
+    def _on_range_validity_changed(self, valid: bool) -> None:
+        """Gate the Run button based on the RangeEditor's step validity.
+
+        Only meaningful while we're IDLE/DONE/FAILED — RUNNING already
+        disables Run unconditionally; we don't want to *re-enable* it
+        mid-run when the user edits a step. The set_state machine owns
+        the RUNNING/STOPPING case; this handler defers to it.
+        """
+        if self._state not in (
+            OptimizerTabState.IDLE,
+            OptimizerTabState.DONE,
+            OptimizerTabState.FAILED,
+        ):
+            return
+        if valid:
+            self._run_btn.setEnabled(True)
+            self._run_btn.setToolTip("")
+        else:
+            bad = self._range_editor.first_invalid_param_name() or "?"
+            self._run_btn.setEnabled(False)
+            self._run_btn.setToolTip(f"Set step > 0 for parameter {bad}")
 
     def _refresh_dashboard_btn(self) -> None:
         is_bayesian = self._current_method() is OptimizerMethod.BAYESIAN
