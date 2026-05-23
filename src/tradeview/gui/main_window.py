@@ -757,6 +757,7 @@ class MainWindow(QMainWindow):
         )
         runner = BacktestRunner(config, parent=self)
         runner.progressChanged.connect(self.strategy_tester_tab.set_progress)
+        runner.progressDetail.connect(self.strategy_tester_tab.set_progress_detail)
         runner.runFinished.connect(self._on_run_finished)
         runner.runFailed.connect(self._on_run_failed)
         self._runner = runner

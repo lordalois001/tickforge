@@ -8,13 +8,15 @@ the engine itself stays the pure, sync function it already is; only the
 GUI plumbing knows that work happens off-thread.
 
 The engine's `progress_callback` fires from the worker thread. We
-forward it as a Qt signal (``progressChanged(percent: int)``), which is
-the standard cross-thread mechanism — receivers in the GUI thread see
-queued slot invocations regardless of which thread emitted.
+forward it as Qt signals (``progressChanged(percent: int)`` for legacy
+listeners and ``progressDetail(processed, total, eta_seconds)`` for
+the ETA-aware status line). Cross-thread emit uses queued connections
+by default, so receivers in the GUI thread see safe slot invocations.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -71,6 +73,8 @@ class BacktestRunner(QThread):
     """
 
     progressChanged = Signal(int)  # noqa: N815 — Qt signal convention
+    # processed, total, eta_seconds (-1 if not enough samples yet)
+    progressDetail = Signal(int, int, float)  # noqa: N815
     runFinished = Signal(object)  # noqa: N815
     runFailed = Signal(str)  # noqa: N815
 
@@ -90,6 +94,7 @@ class BacktestRunner(QThread):
     def run(self) -> None:
         cfg = self._config
         last_percent = -1
+        run_start = time.monotonic()
 
         def _on_progress(current: int, total: int) -> None:
             nonlocal last_percent
@@ -97,6 +102,12 @@ class BacktestRunner(QThread):
             if percent != last_percent:
                 last_percent = percent
                 self.progressChanged.emit(percent)
+                # ETA: extrapolate elapsed wall-clock over remaining work.
+                # Below the first percent we don't have enough signal, so
+                # emit -1 to let the receiver render "ETA --".
+                elapsed = time.monotonic() - run_start
+                eta = elapsed * (total - current) / current if current > 0 and total > 0 else -1.0
+                self.progressDetail.emit(current, total, eta)
 
         engine = BacktestEngine()
         try:
