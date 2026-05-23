@@ -202,6 +202,25 @@ class StrategyTesterTab(QWidget):
     def set_progress(self, percent: int) -> None:
         self._progress.setValue(max(0, min(100, percent)))
 
+    def set_progress_detail(self, processed: int, total: int, eta_seconds: float) -> None:
+        """Update the status label with "Bar X/Y (Z%) — ETA Z min".
+
+        Called from the BacktestRunner's progressDetail signal. The
+        progress bar itself is driven by ``set_progress`` (legacy
+        percent signal); this method only formats the text so we can
+        evolve the wording without touching the bar.
+        """
+        if total <= 0:
+            return
+        pct = (100 * processed) // total
+        if eta_seconds < 0:
+            eta_str = "ETA --"
+        elif eta_seconds < 60:
+            eta_str = f"ETA {int(eta_seconds)}s"
+        else:
+            eta_str = f"ETA {int(eta_seconds / 60)}m"
+        self._status_label.setText(f"Bar {processed:,} / {total:,} ({pct}%) — {eta_str}")
+
     @property
     def run_state(self) -> RunState:
         return self._state

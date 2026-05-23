@@ -139,8 +139,14 @@ class _Row(QWidget):
         # "Variable" checkbox: when checked the param is swept; when
         # unchecked it stays at the descriptor default and the editor
         # omits it from the SearchSpace overrides dict.
+        #
+        # **Default: unchecked (FIXED).** A 12-param strategy with all
+        # rows variable produces 10^15+ grid points on default ranges,
+        # which is unusable. Users opt-in to varying a param, not
+        # opt-out. The trial-count pre-run dialog is the safety net for
+        # explicit choices that still blow up.
         self._variable_cb = QCheckBox("Variable", self)
-        self._variable_cb.setChecked(True)
+        self._variable_cb.setChecked(False)
         self._variable_cb.toggled.connect(self._on_variable_toggled)
         layout.addWidget(self._variable_cb)
 
@@ -180,34 +186,50 @@ class _Row(QWidget):
         else:  # pragma: no cover — defensive, unknown Param subclass
             raise TypeError(f"RangeEditor: unsupported Param subclass {type(descriptor).__name__}")
 
-        self._apply_variable_visuals(checked=True)
+        # Default is FIXED (see `_variable_cb` above), so start on the
+        # fixed page.
+        self._apply_variable_visuals(checked=False)
 
     # ─── public ─────────────────────────────────────────────────────
 
     def is_variable(self) -> bool:
         return self._variable_cb.isChecked()
 
-    def is_step_valid(self) -> bool:
-        """Return ``True`` if a Variable row has a usable step.
+    def is_step_valid(self) -> bool:  # noqa: PLR0911
+        """Return ``True`` if a Variable row has a usable step AND the
+        range doesn't exceed the descriptor's declared bounds.
+
+        Bounds-check matters because the QDoubleSpinBox can silently
+        round a very small descriptor low (e.g. 1e-5) to 0.0 when the
+        step's decimal precision is wider than the low's. That
+        produces an override the SearchSpace validator rejects post-
+        Run, but the user would prefer to see the Run button disabled
+        upfront with a useful tooltip.
 
         * Fixed rows are always valid (they don't carry a step).
         * Categorical rows are always valid (no step concept).
-        * IntParam: ``step >= 1`` (the spinbox already enforces this
-          via its min-value, but the check is cheap).
-        * FloatParam: step is *opt-in*. If the user un-checks "Step"
-          the row is valid (continuous range — Random/Bayesian can
-          sample it). If the user checks "Step" the value must be
-          strictly positive.
+        * IntParam: ``step >= 1`` AND ``low >= descriptor.low`` AND
+          ``high <= descriptor.high``.
+        * FloatParam: step is opt-in. If "Step" unchecked the row is
+          valid step-wise (continuous range — Random/Bayesian can
+          sample it). Checked → strictly positive. Bounds-check
+          applies regardless; log mode additionally needs low > 0.
         """
         if not self.is_variable():
             return True
         d = self.descriptor
         if isinstance(d, IntParam):
-            return self._int_step.value() >= 1
+            if self._int_step.value() < 1:
+                return False
+            return not (self._int_low.value() < d.low or self._int_high.value() > d.high)
         if isinstance(d, FloatParam):
-            if not self._float_step_used.isChecked():
-                return True
-            return self._float_step.value() > 0.0
+            step_used = self._float_step_used.isChecked()
+            if step_used and self._float_step.value() <= 0.0:
+                return False
+            if self._float_low.value() < d.low or self._float_high.value() > d.high:
+                return False
+            # Log requires a strictly positive low.
+            return not (self._float_log.isChecked() and self._float_low.value() <= 0)
         return True
 
     def range_spec(self) -> IntRange | FloatRange | CategoricalChoices:
@@ -276,12 +298,13 @@ class _Row(QWidget):
         twenty_pts = span / 20.0 if span > 0 else 0.01
         step = max(d.step, twenty_pts) if d.step is not None else max(twenty_pts, 0.01)
         decimals = _decimals_for_step(step)
-        # Log-uniform params often have a very small `low` (e.g. 1e-5
-        # for a learning rate). The spinbox would round it to 0.00 at
-        # the default 2 decimals, which then trips
-        # `FloatRange(log=True, low=0.0)` validation. Bump decimals to
-        # show the low cleanly.
-        if d.log and d.low > 0:
+        # If the descriptor's `low` is smaller than the step (common
+        # for params like pip_size with low=1e-5 but step=0.5), the
+        # spinbox would round it to 0.00 at the step's natural
+        # precision. That silently produces an invalid override range
+        # (descriptor low=1e-5, edited low=0.0 ≠ allowed). Bump decimals
+        # so a small low survives the round-trip through the spinbox.
+        if d.low > 0:
             decimals = max(decimals, _decimals_for_step(d.low))
 
         self._float_low = QDoubleSpinBox(self)

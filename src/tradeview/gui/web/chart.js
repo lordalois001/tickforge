@@ -32,6 +32,13 @@ let currentSymbol = null;
 let currentTimeframe = null;
 let oldestLoadedTime = null;   // unix seconds; tracked for lazy-load
 let lazyLoadInFlight = false;  // throttle: only one outstanding request
+// Trade-replay state: visible-range + data snapshots for restore-on-
+// exit, and the trade context payload (entry/exit/side) for any
+// replay-time UI.
+let preReplayLogicalRange = null;
+let preReplayCandleData = null;
+let preReplayVolumeData = null;
+let replayTradeContext = null;
 const LAZY_LOAD_TRIGGER_BARS = 30; // fetch more when user pans within N bars of left edge
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -188,6 +195,12 @@ function applyCommand(name, payload) {
     case 'exit_trade_replay_mode':
       exitTradeReplayMode();
       break;
+    case 'set_replay_view_range':
+      setReplayViewRange(payload);
+      break;
+    case 'replay_candles':
+      replayCandles(payload);
+      break;
     default:
       console.warn('chart.js: unknown command', name);
   }
@@ -324,17 +337,65 @@ function pushFormingBar(payload) {
 }
 
 function enterTradeReplayMode(payload) {
-  // Python pushes the trade context; we may use it later for visual
-  // tweaks (e.g. dimming non-trade bars). For now this is a no-op
-  // marker — the real work is the set_sl/tp/markers commands that
-  // follow.
-  // payload: { trade: {...}, replay_window_start, replay_window_end }
+  // Stash the trade context for any future replay-time UI. Data
+  // restoration on exit is driven by Python (MainWindow re-pushes
+  // _replay_bars) — see exitTradeReplayMode's note.
+  replayTradeContext = payload || null;
 }
 
 function exitTradeReplayMode() {
+  // Clear all replay-visible artefacts. Pre-replay-data restore lives
+  // in Python (MainWindow re-pushes _replay_bars via set_data after
+  // calling chart_view.exit_trade_replay_mode) — we tried JS-side
+  // restore via candleSeries.data() but it returns lightweight-
+  // charts-tagged objects that setData() silently dropped, leaving
+  // the chart on the trade-window candles even after exit.
   removeSlLine();
   removeTpLine();
   setAllMarkers([]);
+  // Auto-fit the visible range after MainWindow re-pushes data. Done
+  // here as a noop fallback in case Python doesn't push immediately
+  // (e.g. test paths); the real set_data emit from MainWindow will
+  // anchor right via scrollToRealTime anyway.
+  if (chart && chart.timeScale) {
+    try {
+      chart.timeScale().fitContent();
+    } catch (err) {
+      // Silently ignore.
+    }
+  }
+  preReplayLogicalRange = null;
+  preReplayCandleData = null;
+  preReplayVolumeData = null;
+  replayTradeContext = null;
+}
+
+function replayCandles(payload) {
+  // Trade-replay setData: closed higher-TF bars + (optional) forming
+  // bar as a single batch. Cheaper than appendLeft's merge dance and
+  // safe — setData bypasses the "update older time" check that broke
+  // update()-based forming-bar pushes.
+  if (!candleSeries || !payload) return;
+  const bars = payload.bars || [];
+  candleSeries.setData(bars.map(bridgeBarToCandle));
+  const vols = bars.map(bridgeBarToVolume).filter(v => v !== null);
+  volumeSeries.setData(vols);
+}
+
+function setReplayViewRange(payload) {
+  // Pin the visible X range to the trade window so the user actually
+  // sees the SL/TP price lines + forming-bar animation. Without this
+  // a 30-day backtest renders the entire run and the 5-minute trade
+  // window is a single-pixel sliver.
+  if (!chart || !payload) return;
+  const tMin = payload.t_min;
+  const tMax = payload.t_max;
+  if (typeof tMin !== 'number' || typeof tMax !== 'number') return;
+  try {
+    chart.timeScale().setVisibleRange({ from: tMin, to: tMax });
+  } catch (err) {
+    console.warn('chart.js: setVisibleRange failed', err);
+  }
 }
 
 // ─── Lazy-load trigger ────────────────────────────────────────────

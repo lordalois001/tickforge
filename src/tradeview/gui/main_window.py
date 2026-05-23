@@ -757,6 +757,7 @@ class MainWindow(QMainWindow):
         )
         runner = BacktestRunner(config, parent=self)
         runner.progressChanged.connect(self.strategy_tester_tab.set_progress)
+        runner.progressDetail.connect(self.strategy_tester_tab.set_progress_detail)
         runner.runFinished.connect(self._on_run_finished)
         runner.runFailed.connect(self._on_run_failed)
         self._runner = runner
@@ -1014,12 +1015,63 @@ class MainWindow(QMainWindow):
         self.chart_view.set_replay_tp_level(price)
 
     def _on_exit_trade_replay_requested(self) -> None:
-        """Tear down Trade-Replay-Mode and return to the full-replay view."""
+        """Tear down Trade-Replay-Mode and return to the full-replay view.
+
+        Order matters:
+        1. Pause + drop the trade-replay controller so no further
+           formingBarChanged / slLevelChanged ticks land on the chart
+           after we restore data.
+        2. Tell ChartView to clear replay artefacts (SL/TP, markers).
+        3. **Re-push the pre-replay primary-TF bars** so the candle
+           series goes back from "trade-window only" to the full
+           backtest data. JS can't restore this from a saved snapshot
+           — lightweight-charts' ``candleSeries.data()`` returns
+           tagged objects that ``setData`` silently drops on restore.
+        4. Restore the chart's trade-marker overlay for whatever
+           replay-position the full ReplayController is at.
+        """
         if self._trade_replay_controller is not None:
             self._trade_replay_controller.pause()
             self._trade_replay_controller.deleteLater()
             self._trade_replay_controller = None
         self.chart_view.exit_trade_replay_mode()
+        # Re-push the primary-TF bars. _replay_bars is the source of
+        # truth for what the chart was showing before trade-replay
+        # swapped in the trade-window candles.
+        if self._replay_bars:
+            from tradeview.data.types import BAR_SCHEMA  # noqa: PLC0415
+
+            primary_df = pl.DataFrame(
+                [
+                    {
+                        "time": b.time,
+                        "symbol": b.symbol,
+                        "timeframe": b.timeframe.value,
+                        "open": b.open,
+                        "high": b.high,
+                        "low": b.low,
+                        "close": b.close,
+                        "volume": b.volume,
+                        "tick_count": b.tick_count,
+                        "buy_volume": b.buy_volume,
+                        "sell_volume": b.sell_volume,
+                        "vwap": b.vwap,
+                    }
+                    for b in self._replay_bars
+                ],
+                schema=BAR_SCHEMA,
+            )
+            self.chart_view.set_data(
+                primary_df,
+                symbol=self._replay_bars[0].symbol,
+                timeframe=self._replay_bars[0].timeframe,
+            )
+            # Re-overlay the trade markers for the current replay
+            # position. Without this the chart loses all trade arrows
+            # after exiting a trade-replay session.
+            ctrl = self.replay_controller
+            if ctrl.result is not None and ctrl.total_bars > 0:
+                self.chart_view.set_trade_markers(ctrl.trades_up_to_idx(ctrl.current_idx))
         self.replay_controls.set_trade_replay_mode(False)
 
     def _on_replay_tick(self, idx: int) -> None:

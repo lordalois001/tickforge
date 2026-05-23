@@ -47,7 +47,7 @@ from tradeview.strategy.context import StrategyContext
 SYMBOL = "DEMO"
 PRIMARY_TF = Timeframe.M1
 N_S1_BARS = 60 * 12  # 12 minutes of 1s data
-OUT_DIR = Path(__file__).resolve().parents[3] / "docs" / "phase-5c-part2-screenshots"
+OUT_DIR = Path(__file__).resolve().parents[3] / "docs" / "phase-5c-part2-screenshots" / "v2"
 
 
 # ─── Strategy that opens a bracket + modifies SL once intra-bar ─────────────
@@ -194,7 +194,7 @@ def _grab(win: MainWindow, path: Path) -> None:
     print(f"  saved {path.name}", flush=True)
 
 
-def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionally inline
+def main() -> int:  # noqa: PLR0915 — validation script, intentionally inline
     bootstrap()
     # Wipe the MainWindow QSettings before constructing so a stale
     # restored state (e.g. a previous interactive session's tiny chart
@@ -307,7 +307,7 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
     print("\n[debug] layout sizes after _on_run_finished:")
     print(f"  outer_splitter sizes: {win._outer_splitter.sizes()}")  # type: ignore[attr-defined]
     print(f"  inner _splitter sizes: {win._splitter.sizes()}")  # type: ignore[attr-defined]
-    print(f"  chart_pane geometry: w={win.chart_pane.width()} h={win.chart_pane.height()}")
+    print(f"  chart_view geometry: w={win.chart_view.width()} h={win.chart_view.height()}")
     print(f"  window size: w={win.width()} h={win.height()}")
 
     # Push the M1 bars into the chart pane explicitly so the "initial"
@@ -337,7 +337,7 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
         ],
         schema=BAR_SCHEMA,
     )
-    win.chart_pane.set_data(primary_df)
+    win.chart_view.set_data(primary_df, symbol=SYMBOL, timeframe=PRIMARY_TF)
 
     print("\n[2] capturing initial full-replay state...")
     _spin(150)
@@ -367,28 +367,17 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
     ctrl = win._trade_replay_controller  # type: ignore[attr-defined]
     assert ctrl is not None, "trade replay controller missing after enter"
 
-    print("\n[debug] post enter_trade_replay:")
-    vb = win.chart_pane.view_box
-    print(f"  view-range X: {vb.viewRange()[0]}")
-    print(f"  view-range Y: {vb.viewRange()[1]}")
-    print(f"  sl_line: present={win.chart_pane._sl_line is not None}")  # type: ignore[attr-defined]
-    if win.chart_pane._sl_line is not None:  # type: ignore[attr-defined]
-        sl = win.chart_pane._sl_line  # type: ignore[attr-defined]
-        print(
-            f"    sl_line.value()={sl.value()} visible={sl.isVisible()} pen={sl.pen.color().name()}"
-        )
-    tp = win.chart_pane._tp_line  # type: ignore[attr-defined]
-    if tp is not None:
-        print(f"  tp_line.value()={tp.value()} visible={tp.isVisible()}")
-    em = win.chart_pane._entry_marker  # type: ignore[attr-defined]
-    if em is not None:
-        print(f"  entry_marker: visible={em.isVisible()} npts={len(em.getData()[0])}")
+    # The lightweight-charts backend renders inside a QWebEngineView,
+    # so we can't introspect the SL/TP/marker render-state from Python
+    # like we could for pyqtgraph. The screenshots themselves are the
+    # source of truth for whether replay-mode pixels actually appear.
     print("  primary_bars OHLC sample (first 3):")
     for b in primary_bars[:3]:
         print(
             f"    {b.time.strftime('%H:%M:%S')}"
             f" O={b.open:.2f} H={b.high:.2f} L={b.low:.2f} C={b.close:.2f}"
         )
+    print(f"  trade_replay_active: {win.chart_view.trade_replay_active}")
 
     # Position 1: right after enter (idx 0 — just window-start).
     _spin(150)

@@ -297,6 +297,59 @@ def test_push_enter_exit_trade_replay_mode() -> None:
     assert enter_payload["trade"]["side"] == "buy"
 
 
+def test_push_replay_candles_batches_bars_as_setdata() -> None:
+    """Bug-2 fix: trade-replay no longer relies on update() (which
+    raised "Cannot update oldest data" when forming-bar time fell
+    inside pre-replay data). The bridge emits a single 'replay_candles'
+    command with the closed bars + forming bar combined."""
+    _ensure_qapp()
+    bridge = ChartBridge()
+    captured = _capture_commands(bridge)
+    from datetime import UTC as _UTC  # noqa: PLC0415
+    from datetime import datetime as _dt  # noqa: PLC0415
+
+    from tradeview.data.types import Bar as _Bar  # noqa: PLC0415
+    from tradeview.data.types import Timeframe as _Tf  # noqa: PLC0415
+
+    def _bar(minutes: int) -> _Bar:
+        return _Bar(
+            symbol="NQ_100",
+            timeframe=_Tf.M1,
+            time=_dt(2026, 1, 1, 0, minutes, 0, tzinfo=_UTC),
+            open=100.0,
+            high=101.0,
+            low=99.0,
+            close=100.5,
+            volume=42.0,
+            tick_count=5,
+        )
+
+    bars = [_bar(0), _bar(1), _bar(2)]
+    bridge.push_replay_candles(bars)
+    assert len(captured) == 1
+    name, payload_json = captured[0]
+    assert name == "replay_candles"
+    payload = json.loads(payload_json)
+    assert len(payload["bars"]) == 3
+    assert payload["bars"][0]["time"] == int(bars[0].time.timestamp())
+    assert payload["bars"][-1]["close"] == 100.5
+
+
+def test_push_set_replay_view_range_emits_seconds() -> None:
+    """Bug-2 fix: the bridge forwards a trade window to JS so the chart
+    can zoom in via timeScale().setVisibleRange. Times go over the wire
+    as unix seconds (lightweight-charts' UTCTimestamp format)."""
+    _ensure_qapp()
+    bridge = ChartBridge()
+    captured = _capture_commands(bridge)
+    bridge.push_set_replay_view_range(1_700_000_000, 1_700_000_300)
+    assert len(captured) == 1
+    name, payload_json = captured[0]
+    assert name == "set_replay_view_range"
+    payload = json.loads(payload_json)
+    assert payload == {"t_min": 1_700_000_000, "t_max": 1_700_000_300}
+
+
 # ─── lazy-load slot (JS → Python) ─────────────────────────────────
 
 
