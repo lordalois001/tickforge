@@ -391,25 +391,29 @@ def test_cache_icon_appears_on_cached_trial(qapp: QApplication) -> None:
 
 
 def test_best_row_highlight_updates_on_new_best(qapp: QApplication) -> None:
-    """First trial sets the best-row to row 0; a second trial with a
-    higher objective moves the highlight to row 1.
+    """First trial gets the highlight; a second trial with a higher
+    objective takes the highlight and auto-sort moves it to row 0.
     """
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab.reset_for_new_run(n_planned_trials=2)
     tab.add_trial(_full_trial(0, x=5, y=10, value=1.0))
+    # Single row: best is row 0 and its trial_number is 0.
+    assert tab._best_trial_number == 0
     assert tab._best_row == 0
     initial_objective = tab._best_objective
     tab.add_trial(_full_trial(1, x=5, y=20, value=2.5))
-    assert tab._best_row == 1
+    # Trial 1 wins on objective and auto-sort DESC puts it at row 0.
+    assert tab._best_trial_number == 1
+    assert tab._best_row == 0
     assert tab._best_objective is not None
     assert initial_objective is not None
     assert tab._best_objective > initial_objective
-    # Row-0 background should be cleared (None role); row-1 has a brush.
+    # Row-0 (the best, trial 1) is highlighted; row-1 (trial 0) is cleared.
     row0_brush = tab._table_model.item(0, 0).data(Qt.ItemDataRole.BackgroundRole)
     row1_brush = tab._table_model.item(1, 0).data(Qt.ItemDataRole.BackgroundRole)
-    assert row0_brush is None
-    assert row1_brush is not None
+    assert row0_brush is not None
+    assert row1_brush is None
 
 
 def test_best_row_clears_on_reset_for_new_run(qapp: QApplication) -> None:
@@ -417,8 +421,9 @@ def test_best_row_clears_on_reset_for_new_run(qapp: QApplication) -> None:
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab.reset_for_new_run(n_planned_trials=1)
     tab.add_trial(_full_trial(0, x=5, y=10, value=1.0))
-    assert tab._best_row == 0
+    assert tab._best_trial_number == 0
     tab.reset_for_new_run(n_planned_trials=1)
+    assert tab._best_trial_number is None
     assert tab._best_row == -1
     assert tab._best_objective is None
     assert not tab._replay_best_btn.isEnabled()
@@ -668,3 +673,106 @@ def test_set_cache_hit_rate_explicit(qapp: QApplication) -> None:
     # Zero-total → dash (avoid div-by-zero).
     tab.set_cache_hit_rate(0, 0)
     assert tab._cache_label.text() == "Cache: —"
+
+
+# ─── auto-sort by objective + manual override ─────────────────────────────
+
+
+def test_auto_sort_orders_by_objective_desc(qapp: QApplication) -> None:
+    """After add_trial, trials are sorted by Objective DESC (best at top)."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab.reset_for_new_run(n_planned_trials=3)
+    tab.add_trial(_full_trial(0, x=5, y=10, value=1.5))
+    tab.add_trial(_full_trial(1, x=5, y=20, value=3.0))
+    tab.add_trial(_full_trial(2, x=10, y=30, value=2.0))
+    # Row 0 = best objective (trial 1, value 3.0).
+    ordered = [
+        tab._table_model.item(r, 0).data(Qt.ItemDataRole.UserRole)
+        for r in range(tab._table_model.rowCount())
+    ]
+    assert ordered == [1, 2, 0]
+    # Manual-sort indicator hidden (auto-sort still active). We use
+    # isHidden() rather than isVisible() because in offscreen tests
+    # the parent widget isn't shown, so isVisible() is always False
+    # regardless of the explicit setVisible state.
+    assert tab._manual_sort_label.isHidden()
+    assert not tab._reset_sort_btn.isEnabled()
+
+
+def test_manual_header_click_pauses_auto_sort(qapp: QApplication) -> None:
+    """Clicking a column header sets the manual-sort flag and shows
+    the indicator + reset button."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab.reset_for_new_run(n_planned_trials=2)
+    tab.add_trial(_full_trial(0, x=5, y=10, value=1.0))
+    # Simulate a manual header click — sortByColumn fires the header
+    # signal, and the _sorting_programmatically guard isn't set.
+    tab._table.sortByColumn(3, Qt.SortOrder.AscendingOrder)  # Sharpe asc
+    assert tab._manual_sort_active
+    assert not tab._manual_sort_label.isHidden()
+    assert tab._reset_sort_btn.isEnabled()
+    # A new add_trial respects manual sort — no re-sort by Objective.
+    tab.add_trial(_full_trial(1, x=5, y=20, value=5.0))
+    # Trial 0 stays at row 0 (we sorted by Sharpe asc; both Sharpes None,
+    # so order is insertion-stable).
+    assert tab._manual_sort_active
+
+
+def test_reset_to_objective_resumes_auto_sort(qapp: QApplication) -> None:
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab.reset_for_new_run(n_planned_trials=2)
+    tab.add_trial(_full_trial(0, x=5, y=10, value=1.0))
+    tab._table.sortByColumn(3, Qt.SortOrder.AscendingOrder)
+    assert tab._manual_sort_active
+    tab._reset_sort_to_objective()
+    assert not tab._manual_sort_active
+    assert tab._manual_sort_label.isHidden()
+    assert not tab._reset_sort_btn.isEnabled()
+
+
+# ─── CSV export ───────────────────────────────────────────────────────────
+
+
+def test_export_csv_button_disabled_until_first_trial(qapp: QApplication) -> None:
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab.reset_for_new_run(n_planned_trials=1)
+    assert not tab._export_csv_btn.isEnabled()
+    tab.add_trial(_full_trial(0, x=5, y=10, value=1.0))
+    assert tab._export_csv_btn.isEnabled()
+
+
+def test_export_csv_writes_all_trials_and_params(qapp: QApplication, tmp_path: Any) -> None:
+    """User-facing flow: trials in the table → save dialog → CSV file
+    with one header row + one row per trial including params."""
+    import csv as _csv  # noqa: PLC0415
+
+    from PySide6.QtWidgets import QFileDialog  # noqa: PLC0415
+
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab.reset_for_new_run(n_planned_trials=2)
+    tab.add_trial(_full_trial(0, x=5, y=10, value=1.0, sharpe=2.0, final_cash=110_000.0))
+    tab.add_trial(_full_trial(1, x=8, y=12, value=2.0, sharpe=3.5, final_cash=115_000.0))
+    out_file = tmp_path / "trials.csv"
+    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(out_file), "CSV (*.csv)")):
+        tab._on_export_csv_clicked()
+    assert out_file.exists()
+    with out_file.open(encoding="utf-8") as fh:
+        rows = list(_csv.reader(fh))
+    # Header + 2 trial rows.
+    assert len(rows) == 3
+    header = rows[0]
+    assert "trial_number" in header
+    assert "objective_value" in header
+    assert "sharpe" in header
+    assert "param_fast" in header
+    assert "param_slow" in header
+    # Trial 1 (value=2.0) is the best — auto-sort puts it at table row 0,
+    # so it should be the first data row in the CSV.
+    assert rows[1][header.index("trial_number")] == "1"
+    assert rows[1][header.index("param_fast")] == "8"
+    assert rows[2][header.index("trial_number")] == "0"

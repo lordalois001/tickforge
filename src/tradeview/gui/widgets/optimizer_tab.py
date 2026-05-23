@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateTimeEdit,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -314,6 +315,29 @@ class OptimizerTab(QWidget):
         self._replay_best_btn.clicked.connect(self._on_replay_best_clicked)
         trials_header_row.addWidget(self._replay_best_btn)
         trials_header_row.addStretch(1)
+        # Manual-sort indicator + reset button. Hidden until the user
+        # clicks a column header — then we show "Manual sort" so the
+        # user knows auto-sort by Objective is paused, and the reset
+        # button restores the default order.
+        self._manual_sort_label = QLabel("Manual sort", self)
+        self._manual_sort_label.setStyleSheet(f"color: {colors.text_secondary};")
+        self._manual_sort_label.setToolTip(
+            "Auto-sort by Objective is paused because you clicked a column header."
+        )
+        self._manual_sort_label.setVisible(False)
+        trials_header_row.addWidget(self._manual_sort_label)
+        self._reset_sort_btn = QPushButton("Reset to Objective", self)
+        self._reset_sort_btn.setToolTip(
+            "Re-sort by Objective DESC and resume auto-sort on new trials."
+        )
+        self._reset_sort_btn.setEnabled(False)
+        self._reset_sort_btn.clicked.connect(self._reset_sort_to_objective)
+        trials_header_row.addWidget(self._reset_sort_btn)
+        self._export_csv_btn = QPushButton("Export CSV", self)
+        self._export_csv_btn.setToolTip("Export all trials to a CSV file.")
+        self._export_csv_btn.setEnabled(False)
+        self._export_csv_btn.clicked.connect(self._on_export_csv_clicked)
+        trials_header_row.addWidget(self._export_csv_btn)
         trials_layout.addLayout(trials_header_row)
 
         self._table_model = QStandardItemModel(self)
@@ -332,6 +356,14 @@ class OptimizerTab(QWidget):
         # QIcon each add_trial — qtawesome caches internally but Python
         # round-trips still add up over 1000-trial sweeps.
         self._cache_icon = qta.icon("mdi.database", color=colors.accent_primary)
+        # Auto-sort wiring. Objective col is index 2; we sort DESC by it
+        # after every add_trial. A manual header click flips us into
+        # manual mode (no more auto-sort) until the user resets.
+        self._manual_sort_active = False
+        self._sorting_programmatically = False
+        header = self._table.horizontalHeader()
+        if header is not None:
+            header.sortIndicatorChanged.connect(self._on_sort_indicator_changed)
         trials_layout.addWidget(self._table, 1)
         split.addWidget(trials_container)
 
@@ -341,10 +373,12 @@ class OptimizerTab(QWidget):
         split.setStretchFactor(1, 1)
         outer.addWidget(split, 1)
 
-        # Row index (in the table model) of the current best trial — used
-        # to clear the best-row highlight when a new best appears. -1 means
-        # no best yet (e.g. after reset_for_new_run or all-failed runs).
-        self._best_row: int = -1
+        # Track the best trial by its trial_number rather than its model
+        # row — auto-sort reshuffles rows, so a stored row index goes
+        # stale immediately after the next add_trial. trial_number is
+        # the stable identity we set into column-0 UserRole; ``_best_row``
+        # is a derived view onto the current table.
+        self._best_trial_number: int | None = None
         self._best_objective: float | None = None
 
         # Wire dashboard-button enablement.
@@ -460,9 +494,14 @@ class OptimizerTab(QWidget):
         self._run_method = self._current_method()
         # Reset best-trial state. The replay-best button stays disabled
         # until at least one trial reports a finite objective.
-        self._best_row = -1
+        self._best_trial_number = None
         self._best_objective = None
         self._replay_best_btn.setEnabled(False)
+        self._export_csv_btn.setEnabled(False)
+        # Resume auto-sort on the new run.
+        self._manual_sort_active = False
+        self._manual_sort_label.setVisible(False)
+        self._reset_sort_btn.setEnabled(False)
         self.reset_cache_hit_rate()
 
     def increment_in_flight(self, delta: int) -> None:
@@ -484,10 +523,16 @@ class OptimizerTab(QWidget):
         heatmap should be debounced -- Phase 5b+ polish.
         """
         self._trials.append(trial)
-        row_index = self._append_row(trial)
-        self._maybe_update_best(trial, row_index)
+        self._append_row(trial)
         self._progress.setValue(min(len(self._trials), self._planned_trials))
         self._update_cache_hit_rate_from_trials()
+        self._export_csv_btn.setEnabled(True)
+        # Auto-sort by Objective DESC unless the user has manually
+        # sorted the table. Sort BEFORE updating the best-row highlight
+        # so the row we paint is the row that survives the sort.
+        if not self._manual_sort_active:
+            self._sort_by_objective_desc()
+        self._maybe_update_best(trial)
 
         # ETA: (elapsed / done) * remaining
         if self._run_start_time is not None and len(self._trials) > 0:
@@ -701,24 +746,49 @@ class OptimizerTab(QWidget):
                 best_value = ov
         return best
 
-    def _maybe_update_best(self, trial: Trial, row_index: int) -> None:
+    @property
+    def _best_row(self) -> int:
+        """Current model row of the best trial — derived from
+        ``_best_trial_number`` so it stays correct across auto-sort.
+        Returns -1 when there's no best yet (or the trial isn't in the
+        table for some reason)."""
+        if self._best_trial_number is None:
+            return -1
+        return self._row_of_trial(self._best_trial_number)
+
+    def _row_of_trial(self, trial_number: int) -> int:
+        """Linear scan over the table model to find ``trial_number``.
+        Column 0 carries the trial-number under UserRole."""
+        for r in range(self._table_model.rowCount()):
+            item = self._table_model.item(r, 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == trial_number:
+                return r
+        return -1
+
+    def _maybe_update_best(self, trial: Trial) -> None:
         """If ``trial`` beats the current best, repaint the highlight.
 
         Highlight is a translucent accent-primary background; we tint
         every cell in the row so sort-order doesn't strand the colour
-        on the wrong column.
+        on the wrong column. Brushes live on QStandardItem instances,
+        which move with the items during sortByColumn, so the
+        highlight stays on the right trial automatically — we just
+        need to clear the previous best.
         """
         ov = trial.objective_value
         if ov is None:
             return
         if self._best_objective is not None and ov <= self._best_objective:
             return
-        # Clear previous best row's tint.
-        if self._best_row >= 0 and self._best_row < self._table_model.rowCount():
-            self._set_row_highlight(self._best_row, highlighted=False)
-        self._best_row = row_index
+        # Clear previous best row's tint, if it still exists in the table.
+        old_row = self._best_row
+        if old_row >= 0:
+            self._set_row_highlight(old_row, highlighted=False)
+        new_row = self._row_of_trial(trial.trial_number)
+        if new_row >= 0:
+            self._set_row_highlight(new_row, highlighted=True)
+        self._best_trial_number = trial.trial_number
         self._best_objective = ov
-        self._set_row_highlight(row_index, highlighted=True)
         self._replay_best_btn.setEnabled(True)
 
     def _set_row_highlight(self, row: int, *, highlighted: bool) -> None:
@@ -783,6 +853,97 @@ class OptimizerTab(QWidget):
             OptimizerTabState.STOPPING,
         )
         self._dashboard_btn.setEnabled(is_bayesian and persist and ready_state)
+
+    # ─── sort + export helpers ──────────────────────────────────────
+
+    _OBJECTIVE_COL = 2  # Index of the "Objective" column in _TABLE_COLUMNS.
+
+    def _sort_by_objective_desc(self) -> None:
+        """Programmatic sort. Guards the sortIndicatorChanged callback
+        so our own call doesn't flip the manual-sort flag."""
+        self._sorting_programmatically = True
+        try:
+            self._table.sortByColumn(self._OBJECTIVE_COL, Qt.SortOrder.DescendingOrder)
+        finally:
+            self._sorting_programmatically = False
+
+    def _on_sort_indicator_changed(self, _col: int, _order: Qt.SortOrder) -> None:
+        if self._sorting_programmatically:
+            return
+        self._manual_sort_active = True
+        self._manual_sort_label.setVisible(True)
+        self._reset_sort_btn.setEnabled(True)
+
+    def _reset_sort_to_objective(self) -> None:
+        self._manual_sort_active = False
+        self._manual_sort_label.setVisible(False)
+        self._reset_sort_btn.setEnabled(False)
+        self._sort_by_objective_desc()
+
+    def _on_export_csv_clicked(self) -> None:
+        if not self._trials:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export trials to CSV", "optimizer_trials.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        # Collect the union of param names across all trials so the
+        # CSV has stable columns even if some trials lack a param.
+        param_names: list[str] = []
+        seen: set[str] = set()
+        for tr in self._trials:
+            for k in tr.params:
+                if k not in seen:
+                    seen.add(k)
+                    param_names.append(k)
+        headers = [
+            "trial_number",
+            "status",
+            "objective_value",
+            "sharpe",
+            "pnl",
+            "max_drawdown",
+            "num_trades",
+            "win_rate",
+            "duration_ms",
+            *(f"param_{n}" for n in param_names),
+        ]
+        import csv  # noqa: PLC0415 — std-lib, lazy to keep import block clean.
+        from pathlib import Path  # noqa: PLC0415
+
+        # Iterate in current table-view order so the CSV matches what
+        # the user sees on screen (auto-sort or manual sort).
+        trials_by_number = {t.trial_number: t for t in self._trials}
+        ordered_trials: list[Trial] = []
+        for r in range(self._table_model.rowCount()):
+            item = self._table_model.item(r, 0)
+            if item is None:
+                continue
+            n = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(n, int) and n in trials_by_number:
+                ordered_trials.append(trials_by_number[n])
+
+        with Path(path).open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(headers)
+            for tr in ordered_trials:
+                m = tr.metrics or {}
+                final_cash = m.get("final_cash")
+                pnl = (final_cash - 100_000.0) if final_cash is not None else None
+                row = [
+                    tr.trial_number,
+                    tr.status,
+                    tr.objective_value if tr.objective_value is not None else "",
+                    m.get("sharpe", ""),
+                    pnl if pnl is not None else "",
+                    m.get("max_drawdown", ""),
+                    m.get("num_trades", ""),
+                    m.get("win_rate", ""),
+                    m.get("duration_ms", ""),
+                    *(tr.params.get(n, "") for n in param_names),
+                ]
+                writer.writerow(row)
 
     def _append_row(self, trial: Trial) -> int:
         """Append the trial as a new row; return the row index.
