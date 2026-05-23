@@ -203,11 +203,27 @@ class MainWindow(QMainWindow):
         self._splitter.setStretchFactor(2, 1)
 
         # Sidebar for parameter editor — appears once a strategy is
-        # selected. Lives in a QGroupBox so it has a labelled border.
+        # selected. Lives in a QGroupBox (for the labelled border)
+        # whose body is a QScrollArea: a strategy with many params
+        # (e.g. AsiaFakeout has 13) would otherwise force the form's
+        # minimumSizeHint into the sidebar splitter, clamping the
+        # whole sidebar to the editor's natural width / height. The
+        # scroll area absorbs that hint so the splitter stays free.
         self._params_box = QGroupBox("Parameters")
-        self._params_layout = QFormLayout(self._params_box)
-        self._params_editor: ParameterEditor | None = None
         self._params_box.setMinimumWidth(280)
+        _params_outer = QVBoxLayout(self._params_box)
+        _params_outer.setContentsMargins(0, 0, 0, 0)
+        _params_outer.setSpacing(0)
+        _params_scroll = QScrollArea(self._params_box)
+        _params_scroll.setWidgetResizable(True)
+        _params_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        _params_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        _params_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        _params_inner = QWidget()
+        self._params_layout = QFormLayout(_params_inner)
+        _params_scroll.setWidget(_params_inner)
+        _params_outer.addWidget(_params_scroll)
+        self._params_editor: ParameterEditor | None = None
 
         sidebar_splitter = QSplitter(Qt.Orientation.Horizontal)
         sidebar_splitter.addWidget(self._splitter)

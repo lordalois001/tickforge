@@ -58,6 +58,52 @@ def test_strategies_dir_populates_picker(qapp: QApplication, tmp_path: Path) -> 
     win.close()
 
 
+def test_params_box_min_size_stable_when_many_param_strategy_selected(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """Regression: selecting a strategy with many params (e.g.
+    AsiaFakeout's 13 IntParam/FloatParam fields) used to push the
+    sidebar params_box's minimumSizeHint up to ~(260, 600+) — which
+    propagated into the sidebar splitter and the outer splitter as
+    a floor, freezing both. After wrapping the form in a QScrollArea
+    the params_box hint must stay stable regardless of how many
+    fields the editor renders."""
+    sdir = tmp_path / "strategies"
+    sdir.mkdir()
+    # 13-param strategy mirroring AsiaFakeout's profile.
+    fields = "\n    ".join(
+        f"p{i} = IntParam(default=1, low=0, high=100, step=1)" for i in range(13)
+    )
+    (sdir / "big.py").write_text(
+        "from tradeview.strategy.base import Strategy\n"
+        "from tradeview.optimization.params import IntParam\n"
+        "class BigStrategy(Strategy):\n"
+        "    version = '0.1.0'\n"
+        "    description = 'big'\n"
+        f"    {fields}\n"
+        "    def on_bar(self, ctx, bar): pass\n"
+    )
+    win = MainWindow(strategies_dir=sdir)
+    win.resize(1400, 900)
+    win.show()
+    qapp.processEvents()
+    try:
+        win._populate_strategies()
+        before_h = win._params_box.minimumSizeHint().height()  # type: ignore[attr-defined]
+        win._on_strategy_changed("BigStrategy")  # type: ignore[attr-defined]
+        qapp.processEvents()
+        after_h = win._params_box.minimumSizeHint().height()  # type: ignore[attr-defined]
+        # The hint should not balloon when the editor is mounted —
+        # 50 px tolerance covers QGroupBox title-bar variation.
+        assert after_h <= before_h + 50, (
+            f"params_box minSizeHint grew {before_h} → {after_h} after "
+            "mounting a 13-param editor — the QScrollArea is not absorbing "
+            "the inner form's natural size"
+        )
+    finally:
+        win.close()
+
+
 def test_no_strategies_dir_keeps_empty_state(qapp: QApplication) -> None:
     win = MainWindow(strategies_dir=None)
     # With no dir we never call discovery — picker stays in its
