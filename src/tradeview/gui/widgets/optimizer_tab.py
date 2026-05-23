@@ -402,7 +402,7 @@ class OptimizerTab(QWidget):
         if n_total <= 0:
             self._cache_label.setText("Cache: —")
             return
-        pct = int(round(n_hits / n_total * 100))
+        pct = round(n_hits / n_total * 100)
         self._cache_label.setText(f"Cache: {n_hits} / {n_total} ({pct}%)")
 
     def reset_cache_hit_rate(self) -> None:
@@ -571,7 +571,7 @@ class OptimizerTab(QWidget):
             answer = QMessageBox.question(
                 self,
                 "Long optimizer run",
-                f"{planned_trials} trials × ~{(end - start).days} days ≈ {eta_minutes} min "
+                f"{planned_trials} trials x ~{(end - start).days} days ~= {eta_minutes} min "
                 f"estimated wall-clock. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
@@ -634,7 +634,13 @@ class OptimizerTab(QWidget):
         )
         copy_action.triggered.connect(lambda *_, t=trial: self._copy_params_to_clipboard(t))
         menu.addAction(copy_action)
-        menu.exec(self._table.viewport().mapToGlobal(pos))
+        self._exec_context_menu(menu, self._table.viewport().mapToGlobal(pos))
+
+    def _exec_context_menu(self, menu: QMenu, global_pos: QPoint) -> None:
+        # Indirection so tests can stub out the modal exec — PySide6's
+        # C++ slot bypasses Python attribute lookup, so patching
+        # QMenu.exec on the class has no effect on instance calls.
+        menu.exec(global_pos)
 
     def _copy_params_to_clipboard(self, trial: Trial) -> None:
         from PySide6.QtWidgets import QApplication  # noqa: PLC0415
@@ -919,7 +925,7 @@ def _estimate_run_seconds(
     """
     span_seconds = max((end - start).total_seconds(), 0.0)
     # Approximate trading bars: 1-minute granularity, 24/5 markets.
-    # `bars per trial` ≈ span_minutes (× 5/7 weekday discount).
+    # `bars per trial` ~= span_minutes (x 5/7 weekday discount).
     bars_per_trial = (span_seconds / 60.0) * (5.0 / 7.0)
     total_bars = bars_per_trial * n_trials / max(workers, 1)
     seconds = total_bars / 1000.0 * (_PRE_RUN_SECONDS_PER_TRIAL_PER_KBAR * 1000.0)

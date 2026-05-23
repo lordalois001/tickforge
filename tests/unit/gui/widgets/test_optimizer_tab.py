@@ -22,9 +22,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from PySide6.QtCore import QDateTime, QPoint, Qt
+from PySide6.QtCore import QDateTime, QModelIndex, QPoint, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from tradeview.data.types import Bar, Timeframe
@@ -484,8 +484,6 @@ def test_context_menu_replay_emits_replay_requested(qapp: QApplication) -> None:
     instead of building a real QContextMenuEvent (which Qt's offscreen
     platform doesn't fully simulate).
     """
-    from unittest.mock import MagicMock
-
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab.reset_for_new_run(n_planned_trials=1)
@@ -494,20 +492,19 @@ def test_context_menu_replay_emits_replay_requested(qapp: QApplication) -> None:
     fired: list[Trial] = []
     tab.replayRequested.connect(fired.append)
 
-    # Patch QMenu.exec so the menu doesn't actually pop up; capture the
-    # menu so we can trigger the first action manually.
+    # Stub the patchable exec helper so the menu doesn't actually pop
+    # up; capture the menu so we can trigger the first action manually.
     captured: dict[str, Any] = {}
 
-    def fake_exec(menu_self: Any, *_a: Any, **_kw: Any) -> Any:
-        captured["menu"] = menu_self
-        return None
+    def fake_exec(menu: Any, _global_pos: Any) -> None:
+        captured["menu"] = menu
 
-    with patch("tradeview.gui.widgets.optimizer_tab.QMenu.exec", fake_exec):
-        # indexAt returns the index for the data point at the given
-        # viewport pos; we mock it directly to return row 0.
-        idx = tab._table_model.index(0, 0)
-        tab._table.indexAt = MagicMock(return_value=idx)  # type: ignore[method-assign]
-        tab._show_table_context_menu(QPoint(5, 5))
+    tab._exec_context_menu = fake_exec  # type: ignore[method-assign,assignment]
+    # indexAt returns the index for the data point at the given
+    # viewport pos; we mock it directly to return row 0.
+    idx = tab._table_model.index(0, 0)
+    tab._table.indexAt = MagicMock(return_value=idx)  # type: ignore[method-assign]
+    tab._show_table_context_menu(QPoint(5, 5))
 
     menu = captured.get("menu")
     assert menu is not None
@@ -520,16 +517,12 @@ def test_context_menu_replay_emits_replay_requested(qapp: QApplication) -> None:
 
 def test_context_menu_skips_invalid_index(qapp: QApplication) -> None:
     """Right-click on an empty row produces no menu (and no crash)."""
-    from unittest.mock import MagicMock
-
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab.reset_for_new_run(n_planned_trials=1)
     # Don't add any trials; indexAt for any point will be invalid.
     fired: list[Trial] = []
     tab.replayRequested.connect(fired.append)
-    from PySide6.QtCore import QModelIndex
-
     tab._table.indexAt = MagicMock(return_value=QModelIndex())  # type: ignore[method-assign]
     tab._show_table_context_menu(QPoint(5, 5))
     assert fired == []
@@ -546,7 +539,7 @@ def test_long_run_confirmation_dialog(qapp: QApplication) -> None:
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab._symbol_combo.setCurrentIndex(0)
-    # 365 days × 50000 trials is well beyond the 5-minute threshold.
+    # 365 days x 50000 trials is well beyond the 5-minute threshold.
     tab._trials_spin.setValue(50_000)
     start = datetime(2025, 1, 1, tzinfo=UTC)
     end = datetime(2025, 12, 31, tzinfo=UTC)
@@ -661,7 +654,7 @@ def test_cache_hit_label_updates_from_trial_statuses(qapp: QApplication) -> None
     text = tab._cache_label.text()
     assert "2" in text
     assert "3" in text
-    assert "66" in text  # 66% rounded
+    assert "67" in text  # 2/3 = 66.67% → rounds to 67
 
 
 def test_set_cache_hit_rate_explicit(qapp: QApplication) -> None:
