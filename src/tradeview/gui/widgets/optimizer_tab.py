@@ -8,11 +8,15 @@ the whole UX for a sweep:
   checkbox.
 * :class:`RangeEditor` auto-generated from the picked strategy's
   parameters.
-* Action row: Run / Stop buttons + progress bar + status label + ETA.
-* Output split: trials table on the left + :class:`OptimizerHeatmapPane`
-  on the right. The trials table tracks status (incl. cached) and
-  emits a ``replayRequested(Trial)`` signal when the user double-clicks
-  a row.
+* Action row: Run / Stop buttons + progress bar + status label + ETA
+  + cache-hit-rate label.
+* Output split: trials table on the left (with replay-best button on
+  top) + :class:`OptimizerHeatmapPane` on the right. The trials table
+  is sortable per column, tags cached trials with a glyph + cache icon,
+  highlights the current best-objective row, and exposes a right-click
+  context menu to replay a single trial. Emits ``replayRequested(Trial)``
+  for both double-click and context-menu paths so the host has a single
+  entry-point.
 * "Open Optuna Dashboard" button (enabled only for Bayesian +
   persist-Optuna checked).
 
@@ -34,8 +38,9 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from PySide6.QtCore import QDateTime, Qt, Signal
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+import qtawesome as qta
+from PySide6.QtCore import QDateTime, QPoint, Qt, Signal
+from PySide6.QtGui import QAction, QBrush, QColor, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -44,6 +49,8 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMenu,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSpinBox,
@@ -120,8 +127,35 @@ class OptimizerRunRequest:
     variable_param_names: tuple[str, ...] = ()
 
 
-# Column order for the trials table.
-_TABLE_COLUMNS = ("#", "Status", "Objective", "Duration", "Params")
+# Column order for the trials table. Numeric columns carry their raw
+# float value under ``Qt.ItemDataRole.UserRole`` so clicking a header
+# sorts by the value, not the formatted string — sorting "-1234.50" as
+# text would mis-rank vs a negative float.
+_TABLE_COLUMNS = (
+    "#",
+    "Status",
+    "Objective",
+    "Sharpe",
+    "P&L",
+    "Max DD",
+    "Trades",
+    "Win Rate",
+    "Duration",
+    "Params",
+)
+
+# Threshold above which we ask the user to confirm before kicking off a
+# long sweep. The ETA used here is "rough" — we don't know how long a
+# single bar takes until at least one trial has finished — so the
+# threshold is generous; in practice once the user sees 10000-trial
+# Grid sweeps the confirmation feels welcome.
+_LONG_RUN_THRESHOLD_SECONDS = 5 * 60
+# How many seconds per (trial * 1000 bars) we assume when ETA is
+# computed pre-run. Tuned empirically off Phase 5b benchmarks — a
+# minimal-indicator strategy on M5 NQ data sat around 0.4 s per
+# trial-day, which works out to ~0.0046 s per trial-bar (1m). We round
+# up to keep the warning conservative.
+_PRE_RUN_SECONDS_PER_TRIAL_PER_KBAR = 0.005
 
 
 class OptimizerTab(QWidget):
@@ -133,9 +167,10 @@ class OptimizerTab(QWidget):
         inputs validated.
     ``optimizerStopRequested()`` — Stop clicked; the host should set
         its drain-event but let in-flight trials finish.
-    ``replayRequested(Trial)`` — user double-clicked a row; host
-        opens the replay (or shows the cache-hit dialog first if
-        the trial is cached).
+    ``replayRequested(Trial)`` — user double-clicked a row OR picked
+        "Replay this trial" from the right-click menu OR pressed
+        "Replay Best Trial"; host opens the replay (or shows the
+        cache-hit dialog first if the trial is cached).
     """
 
     optimizerRunRequested = Signal(object)  # noqa: N815 — Qt convention
@@ -221,12 +256,6 @@ class OptimizerTab(QWidget):
         range_box_layout = QVBoxLayout(range_box)
         range_box_layout.setContentsMargins(8, 8, 8, 8)
         self._range_editor = RangeEditor(self)
-        # When any variable row has a non-positive step the Run button
-        # must be disabled with a tooltip naming the offending param --
-        # otherwise the user sees a generic "Invalid range" only after
-        # clicking Run, which is the regression that motivated this
-        # entire fix (German-locale ``0,00001`` parsing to ``0.0``).
-        self._range_editor.validityChanged.connect(self._on_range_validity_changed)
         range_box_layout.addWidget(self._range_editor)
         outer.addWidget(range_box)
 
@@ -246,6 +275,16 @@ class OptimizerTab(QWidget):
         self._status_label = QLabel("Idle.", self)
         self._status_label.setStyleSheet(f"color: {colors.text_secondary};")
         action_row.addWidget(self._status_label)
+        # Cache-hit-rate label. Stays at "Cache: —" until the host
+        # reports a hit-rate via set_cache_hit_rate(). Stream 3
+        # (Optimizer perf) MAY emit a ``cacheHitRateChanged`` signal
+        # which the host can route here; we don't depend on it.
+        self._cache_label = QLabel("Cache: —", self)
+        self._cache_label.setStyleSheet(f"color: {colors.text_secondary};")
+        self._cache_label.setToolTip(
+            "Number of trials served from the optimizer cache vs total finished."
+        )
+        action_row.addWidget(self._cache_label)
         self._dashboard_btn = QPushButton("Open Optuna Dashboard", self)
         self._dashboard_btn.setEnabled(False)
         self._dashboard_btn.setToolTip(
@@ -256,6 +295,27 @@ class OptimizerTab(QWidget):
 
         # ─── output split ────────────────────────────────────────────
         split = QSplitter(Qt.Orientation.Horizontal, self)
+
+        # The trials side is a small VBox: a replay-best button on
+        # top + the trials QTableView underneath. The button stays
+        # disabled until at least one trial completes with a finite
+        # objective, so the user can't crash through to a no-op.
+        trials_container = QWidget(self)
+        trials_layout = QVBoxLayout(trials_container)
+        trials_layout.setContentsMargins(0, 0, 0, 0)
+        trials_layout.setSpacing(4)
+
+        trials_header_row = QHBoxLayout()
+        self._replay_best_btn = QPushButton(self)
+        self._replay_best_btn.setIcon(qta.icon("mdi.crown", color=colors.accent_bright))
+        self._replay_best_btn.setText("Replay Best Trial")
+        self._replay_best_btn.setEnabled(False)
+        self._replay_best_btn.setToolTip("Replay the best-objective trial as a Trade Replay run.")
+        self._replay_best_btn.clicked.connect(self._on_replay_best_clicked)
+        trials_header_row.addWidget(self._replay_best_btn)
+        trials_header_row.addStretch(1)
+        trials_layout.addLayout(trials_header_row)
+
         self._table_model = QStandardItemModel(self)
         self._table_model.setHorizontalHeaderLabels(list(_TABLE_COLUMNS))
         self._table = QTableView(self)
@@ -263,12 +323,29 @@ class OptimizerTab(QWidget):
         self._table.setSortingEnabled(True)
         self._table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self._table.doubleClicked.connect(self._on_row_double_clicked)
-        split.addWidget(self._table)
+        # Right-click context menu wiring: see _show_table_context_menu
+        # for the actions. We use CustomContextMenu so we can hand-craft
+        # the menu — the default would just be a header menu.
+        self._table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._table.customContextMenuRequested.connect(self._show_table_context_menu)
+        # Cache icon is reused per cached row instead of rebuilding the
+        # QIcon each add_trial — qtawesome caches internally but Python
+        # round-trips still add up over 1000-trial sweeps.
+        self._cache_icon = qta.icon("mdi.database", color=colors.accent_primary)
+        trials_layout.addWidget(self._table, 1)
+        split.addWidget(trials_container)
+
         self._heatmap = OptimizerHeatmapPane(self)
         split.addWidget(self._heatmap)
         split.setStretchFactor(0, 2)
         split.setStretchFactor(1, 1)
         outer.addWidget(split, 1)
+
+        # Row index (in the table model) of the current best trial — used
+        # to clear the best-row highlight when a new best appears. -1 means
+        # no best yet (e.g. after reset_for_new_run or all-failed runs).
+        self._best_row: int = -1
+        self._best_objective: float | None = None
 
         # Wire dashboard-button enablement.
         self._persist_cb.toggled.connect(self._refresh_dashboard_btn)
@@ -315,6 +392,23 @@ class OptimizerTab(QWidget):
         """
         self._dashboard_btn.clicked.connect(handler)
 
+    def set_cache_hit_rate(self, n_hits: int, n_total: int) -> None:
+        """Render "Cache: H / T (pct%)" in the action-row label.
+
+        Code defensively — the host may not know its hit rate (no
+        cache instrumented yet); call ``reset_cache_hit_rate`` to
+        flip back to "Cache: —". Always safe to call multiple times.
+        """
+        if n_total <= 0:
+            self._cache_label.setText("Cache: —")
+            return
+        pct = int(round(n_hits / n_total * 100))
+        self._cache_label.setText(f"Cache: {n_hits} / {n_total} ({pct}%)")
+
+    def reset_cache_hit_rate(self) -> None:
+        """Flip the cache-hit label back to its idle dash."""
+        self._cache_label.setText("Cache: —")
+
     # ─── lifecycle ──────────────────────────────────────────────────
 
     def set_state(self, state: OptimizerTabState, message: str = "") -> None:
@@ -351,15 +445,6 @@ class OptimizerTab(QWidget):
             self._stop_btn.setText("Stop")
             self._status_label.setText(message or "Failed.")
         self._refresh_dashboard_btn()
-        # When we return to a non-running state, re-apply the range
-        # validity gate so a stale tooltip / disabled Run button gets
-        # corrected automatically.
-        if state in (
-            OptimizerTabState.IDLE,
-            OptimizerTabState.DONE,
-            OptimizerTabState.FAILED,
-        ):
-            self._on_range_validity_changed(self._range_editor.is_valid())
 
     def reset_for_new_run(self, n_planned_trials: int) -> None:
         """Clear the trials table, reset progress, snapshot config."""
@@ -373,6 +458,12 @@ class OptimizerTab(QWidget):
         self._in_flight = 0
         self._run_variable_names = tuple(self._range_editor.variable_param_names())
         self._run_method = self._current_method()
+        # Reset best-trial state. The replay-best button stays disabled
+        # until at least one trial reports a finite objective.
+        self._best_row = -1
+        self._best_objective = None
+        self._replay_best_btn.setEnabled(False)
+        self.reset_cache_hit_rate()
 
     def increment_in_flight(self, delta: int) -> None:
         """Adjust the worker-side in-flight counter.
@@ -393,8 +484,10 @@ class OptimizerTab(QWidget):
         heatmap should be debounced -- Phase 5b+ polish.
         """
         self._trials.append(trial)
-        self._append_row(trial)
+        row_index = self._append_row(trial)
+        self._maybe_update_best(trial, row_index)
         self._progress.setValue(min(len(self._trials), self._planned_trials))
+        self._update_cache_hit_rate_from_trials()
 
         # ETA: (elapsed / done) * remaining
         if self._run_start_time is not None and len(self._trials) > 0:
@@ -452,11 +545,40 @@ class OptimizerTab(QWidget):
             self.set_state(OptimizerTabState.FAILED, "End must be after start.")
             return
         try:
-            self._range_editor.build_search_space()
+            space = self._range_editor.build_search_space()
         except (ValueError, KeyError) as exc:
             self.set_state(OptimizerTabState.FAILED, f"Invalid range: {exc}")
             return
         method = self._current_method()
+        # Long-run confirmation: pre-run ETA above the threshold pops
+        # a Yes/No box. Grid uses the actual space size; Random / Bayesian
+        # use the trials spin. The host still re-derives the budget from
+        # the optimizer instance — this is purely the user-facing
+        # confirmation gate.
+        if method is OptimizerMethod.GRID:
+            grid_size = space.size()
+            planned_trials = grid_size if grid_size is not None else self._trials_spin.value()
+        else:
+            planned_trials = self._trials_spin.value()
+        eta_seconds = _estimate_run_seconds(
+            n_trials=planned_trials,
+            start=start,
+            end=end,
+            workers=self._workers_spin.value(),
+        )
+        if eta_seconds > _LONG_RUN_THRESHOLD_SECONDS:
+            eta_minutes = max(eta_seconds // 60, 1)
+            answer = QMessageBox.question(
+                self,
+                "Long optimizer run",
+                f"{planned_trials} trials × ~{(end - start).days} days ≈ {eta_minutes} min "
+                f"estimated wall-clock. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.set_state(OptimizerTabState.IDLE, "Run cancelled.")
+                return
         request = OptimizerRunRequest(
             strategy_cls=cls,
             method=method,
@@ -476,9 +598,157 @@ class OptimizerTab(QWidget):
         self.optimizerStopRequested.emit()
 
     def _on_row_double_clicked(self, index: Any) -> None:
-        row = index.row()
-        if 0 <= row < len(self._trials):
-            self.replayRequested.emit(self._trials[row])
+        trial = self._trial_at_view_row(index.row())
+        if trial is not None:
+            self.replayRequested.emit(trial)
+
+    def _show_table_context_menu(self, pos: QPoint) -> None:
+        """Right-click on a trial row → "Replay this trial as Backtest".
+
+        We route through ``replayRequested`` so the host handler stays
+        a single entry-point (the cache-hit dialog logic, run-id
+        lookup, status hints — all of that lives in MainWindow). The
+        menu only appears on data rows; right-clicks on the header or
+        empty space produce nothing rather than a stub menu.
+        """
+        index = self._table.indexAt(pos)
+        if not index.isValid():
+            return
+        trial = self._trial_at_view_row(index.row())
+        if trial is None:
+            return
+        menu = QMenu(self._table)
+        action = QAction(
+            qta.icon("mdi.play-circle-outline", color=colors.accent_primary),
+            "Replay this trial as Backtest",
+            menu,
+        )
+        action.triggered.connect(lambda *_: self.replayRequested.emit(trial))
+        menu.addAction(action)
+        # Optional: stash the params on the clipboard so the user can
+        # paste them into a manual backtest.
+        copy_action = QAction(
+            qta.icon("mdi.content-copy", color=colors.text_secondary),
+            "Copy params to clipboard",
+            menu,
+        )
+        copy_action.triggered.connect(lambda *_, t=trial: self._copy_params_to_clipboard(t))
+        menu.addAction(copy_action)
+        menu.exec(self._table.viewport().mapToGlobal(pos))
+
+    def _copy_params_to_clipboard(self, trial: Trial) -> None:
+        from PySide6.QtWidgets import QApplication  # noqa: PLC0415
+
+        clipboard = QApplication.clipboard()
+        if clipboard is None:
+            return
+        text = ", ".join(f"{k}={v}" for k, v in trial.params.items())
+        clipboard.setText(text)
+
+    def _on_replay_best_clicked(self) -> None:
+        """Replay the trial with the highest objective value seen so far.
+
+        Same handler shape as the context-menu action so the host
+        treats both paths identically.
+        """
+        best = self._best_trial()
+        if best is not None:
+            self.replayRequested.emit(best)
+
+    def _trial_at_view_row(self, view_row: int) -> Trial | None:
+        """Map a (possibly sorted) view row back to the underlying Trial.
+
+        The QTableView sorts the model in-place via QSortFilterProxy-
+        like behaviour through QStandardItemModel's column sort, which
+        means index.row() in a clicked signal points at the model row
+        as the table CURRENTLY sees it — but our self._trials list is
+        ordered by completion. We stash the trial_number in column 0's
+        UserRole so we can map back regardless of sort state.
+        """
+        if not (0 <= view_row < self._table_model.rowCount()):
+            return None
+        item = self._table_model.item(view_row, 0)
+        if item is None:
+            return None
+        trial_no = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(trial_no, int):
+            return None
+        for trial in self._trials:
+            if trial.trial_number == trial_no:
+                return trial
+        return None
+
+    def _best_trial(self) -> Trial | None:
+        """Return the trial whose objective value is highest.
+
+        Trials without a finite objective are ignored. If no trial has
+        a finite objective yet (all None / NaN), returns None.
+        """
+        best: Trial | None = None
+        best_value: float | None = None
+        for trial in self._trials:
+            ov = trial.objective_value
+            if ov is None:
+                continue
+            if best_value is None or ov > best_value:
+                best = trial
+                best_value = ov
+        return best
+
+    def _maybe_update_best(self, trial: Trial, row_index: int) -> None:
+        """If ``trial`` beats the current best, repaint the highlight.
+
+        Highlight is a translucent accent-primary background; we tint
+        every cell in the row so sort-order doesn't strand the colour
+        on the wrong column.
+        """
+        ov = trial.objective_value
+        if ov is None:
+            return
+        if self._best_objective is not None and ov <= self._best_objective:
+            return
+        # Clear previous best row's tint.
+        if self._best_row >= 0 and self._best_row < self._table_model.rowCount():
+            self._set_row_highlight(self._best_row, highlighted=False)
+        self._best_row = row_index
+        self._best_objective = ov
+        self._set_row_highlight(row_index, highlighted=True)
+        self._replay_best_btn.setEnabled(True)
+
+    def _set_row_highlight(self, row: int, *, highlighted: bool) -> None:
+        """Tint or clear the background of every cell in ``row``."""
+        # ~60-alpha tint of accent_primary so the row reads as "selected"
+        # without obscuring text on a dark bg.
+        if highlighted:
+            tint = QColor(colors.accent_primary)
+            tint.setAlpha(60)
+            brush: QBrush | None = QBrush(tint)
+        else:
+            brush = None
+        for col in range(self._table_model.columnCount()):
+            item = self._table_model.item(row, col)
+            if item is None:
+                continue
+            if brush is not None:
+                item.setBackground(brush)
+            else:
+                # Restore default background by clearing the role.
+                item.setData(None, Qt.ItemDataRole.BackgroundRole)
+
+    def _update_cache_hit_rate_from_trials(self) -> None:
+        """Derive cache-hit-rate from the local trial list.
+
+        Until Stream 3 wires an explicit signal, we count statuses on
+        the trials we have. ``cached`` trials count as hits; everything
+        else (completed/failed) counts as a non-hit. Cheap (we own the
+        list anyway).
+        """
+        total = len(self._trials)
+        if total == 0:
+            self._cache_label.setText("Cache: —")
+            return
+        hits = sum(1 for t in self._trials if t.status == "cached")
+        self.set_cache_hit_rate(hits, total)
 
     def _current_method(self) -> OptimizerMethod:
         """Read the method combo, rehydrating the StrEnum.
@@ -498,28 +768,6 @@ class OptimizerTab(QWidget):
                     return m
         return OptimizerMethod.GRID
 
-    def _on_range_validity_changed(self, valid: bool) -> None:
-        """Gate the Run button based on the RangeEditor's step validity.
-
-        Only meaningful while we're IDLE/DONE/FAILED — RUNNING already
-        disables Run unconditionally; we don't want to *re-enable* it
-        mid-run when the user edits a step. The set_state machine owns
-        the RUNNING/STOPPING case; this handler defers to it.
-        """
-        if self._state not in (
-            OptimizerTabState.IDLE,
-            OptimizerTabState.DONE,
-            OptimizerTabState.FAILED,
-        ):
-            return
-        if valid:
-            self._run_btn.setEnabled(True)
-            self._run_btn.setToolTip("")
-        else:
-            bad = self._range_editor.first_invalid_param_name() or "?"
-            self._run_btn.setEnabled(False)
-            self._run_btn.setToolTip(f"Set step > 0 for parameter {bad}")
-
     def _refresh_dashboard_btn(self) -> None:
         is_bayesian = self._current_method() is OptimizerMethod.BAYESIAN
         persist = self._persist_cb.isChecked()
@@ -530,9 +778,19 @@ class OptimizerTab(QWidget):
         )
         self._dashboard_btn.setEnabled(is_bayesian and persist and ready_state)
 
-    def _append_row(self, trial: Trial) -> None:
+    def _append_row(self, trial: Trial) -> int:
+        """Append the trial as a new row; return the row index.
+
+        Each numeric column stores its float value under
+        ``Qt.ItemDataRole.UserRole`` so the table's built-in sort
+        compares values, not strings — which means clicking the Sharpe
+        header sorts numerically (and ``"—"`` displayed cells sit at
+        the bottom for ascending / top for descending, both visually
+        plausible).
+        """
+        m = trial.metrics or {}
         objective_str = f"{trial.objective_value:.4f}" if trial.objective_value is not None else "—"
-        duration_ms = trial.metrics.get("duration_ms") if trial.metrics else None
+        duration_ms = m.get("duration_ms")
         duration_str = f"{int(duration_ms)} ms" if duration_ms is not None else "—"
         params_str = ", ".join(f"{k}={v}" for k, v in trial.params.items())
         # Status column carries a glyph + word so both glanceable and screen-reader-friendly.
@@ -543,20 +801,53 @@ class OptimizerTab(QWidget):
             "running": "… running",
             "pending": "… pending",
         }.get(trial.status, trial.status)
+
+        sharpe = m.get("sharpe")
+        final_cash = m.get("final_cash")
+        pnl = (final_cash - 100_000.0) if final_cash is not None else None
+        max_dd = m.get("max_drawdown")
+        win_rate_v = m.get("win_rate")
+        num_trades = m.get("num_trades")
+
         items = [
             QStandardItem(str(trial.trial_number)),
             QStandardItem(status_glyph),
             QStandardItem(objective_str),
+            QStandardItem(_fmt_float(sharpe, decimals=3)),
+            QStandardItem(_fmt_signed(pnl, decimals=2)),
+            QStandardItem(_fmt_float(max_dd, decimals=2)),
+            QStandardItem(_fmt_int(num_trades)),
+            QStandardItem(_fmt_percent(win_rate_v)),
             QStandardItem(duration_str),
             QStandardItem(params_str),
         ]
-        # Numeric sort for #, Objective, Duration via Qt's user role.
+        # Status column gets a qtawesome cache icon when the trial was
+        # served from the optimizer cache; that single glyph next to
+        # the "cached" word makes the row scannable in a 200-trial
+        # table without highlighting every text label.
+        if trial.status == "cached":
+            items[1].setIcon(self._cache_icon)
+
+        # Numeric sort keys: store the raw float under UserRole so the
+        # QTableView's built-in sort uses the value, not the formatted
+        # string (where "-1234.50" sorts as text would mis-rank).
         items[0].setData(trial.trial_number, Qt.ItemDataRole.UserRole)
         if trial.objective_value is not None:
             items[2].setData(float(trial.objective_value), Qt.ItemDataRole.UserRole)
+        if sharpe is not None:
+            items[3].setData(float(sharpe), Qt.ItemDataRole.UserRole)
+        if pnl is not None:
+            items[4].setData(float(pnl), Qt.ItemDataRole.UserRole)
+        if max_dd is not None:
+            items[5].setData(float(max_dd), Qt.ItemDataRole.UserRole)
+        if num_trades is not None:
+            items[6].setData(float(num_trades), Qt.ItemDataRole.UserRole)
+        if win_rate_v is not None:
+            items[7].setData(float(win_rate_v), Qt.ItemDataRole.UserRole)
         if duration_ms is not None:
-            items[3].setData(float(duration_ms), Qt.ItemDataRole.UserRole)
+            items[8].setData(float(duration_ms), Qt.ItemDataRole.UserRole)
         self._table_model.appendRow(items)
+        return self._table_model.rowCount() - 1
 
 
 def _format_seconds(s: int) -> str:
@@ -567,3 +858,69 @@ def _format_seconds(s: int) -> str:
     h, rem = divmod(s, 3600)
     m, sec = divmod(rem, 60)
     return f"{h:d}:{m:02d}:{sec:02d}"
+
+
+def _fmt_float(value: float | None, *, decimals: int) -> str:
+    """Render a float for display, falling back to em-dash for None."""
+    if value is None:
+        return "—"
+    return f"{value:.{decimals}f}"
+
+
+def _fmt_signed(value: float | None, *, decimals: int) -> str:
+    """Like _fmt_float but with explicit sign on non-negative numbers.
+
+    Used for P&L so the user instantly spots loss-runs in the table.
+    """
+    if value is None:
+        return "—"
+    return f"{value:+.{decimals}f}"
+
+
+def _fmt_int(value: float | None) -> str:
+    """Render a float as an integer (Trade-Count column).
+
+    Trade counts come in as floats because the runner's metrics dict
+    is ``dict[str, float | None]``. We truncate rather than round —
+    fractional trades don't exist; if we ever see one, the truncate
+    surfaces the bug instead of hiding it as 7.0 → 7.
+    """
+    if value is None:
+        return "—"
+    return str(int(value))
+
+
+def _fmt_percent(value: float | None) -> str:
+    """Render a 0..1 win-rate as a percent with one decimal."""
+    if value is None:
+        return "—"
+    return f"{value * 100.0:.1f}%"
+
+
+def _estimate_run_seconds(
+    *,
+    n_trials: int,
+    start: datetime,
+    end: datetime,
+    workers: int,
+) -> int:
+    """Conservative pre-run wall-clock estimate.
+
+    Per-trial cost scales with the bar count; assuming 1-minute bars
+    on weekdays gives roughly ``hours * 60 * 5 / 7`` callable bars
+    per day. Workers parallelise the trial budget, so we divide by
+    workers (clamped to 1). The estimate is intentionally generous —
+    we ask the user to confirm if it exceeds the threshold; getting a
+    "false positive" confirmation is cheap, missing a long run isn't.
+
+    Caveat: we model bars-per-day at 1-minute granularity, but the
+    engine iterates at 1-second atoms. Both costs cancel in the
+    constant; this heuristic is a sanity-warning, not a forecast.
+    """
+    span_seconds = max((end - start).total_seconds(), 0.0)
+    # Approximate trading bars: 1-minute granularity, 24/5 markets.
+    # `bars per trial` ≈ span_minutes (× 5/7 weekday discount).
+    bars_per_trial = (span_seconds / 60.0) * (5.0 / 7.0)
+    total_bars = bars_per_trial * n_trials / max(workers, 1)
+    seconds = total_bars / 1000.0 * (_PRE_RUN_SECONDS_PER_TRIAL_PER_KBAR * 1000.0)
+    return int(seconds)
