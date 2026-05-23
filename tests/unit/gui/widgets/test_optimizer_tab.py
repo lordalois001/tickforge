@@ -72,7 +72,10 @@ def _build_tab(qapp: QApplication) -> OptimizerTab:
 def test_tab_initialises_in_idle_state(qapp: QApplication) -> None:
     tab = OptimizerTab()
     assert tab._state is OptimizerTabState.IDLE
-    assert tab._run_btn.isEnabled()
+    # Run is gated until a strategy is picked and a Variable param is
+    # set; the empty initial state legitimately disables it.
+    assert not tab._run_btn.isEnabled()
+    assert "strategy" in tab._run_btn.toolTip().lower()
     assert not tab._stop_btn.isEnabled()
 
 
@@ -134,6 +137,15 @@ def test_run_with_valid_inputs_emits_request(qapp: QApplication) -> None:
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
     tab._symbol_combo.setCurrentIndex(0)
+    # Default method is Bayesian; explicit Grid to keep the
+    # variable-param-names assertion meaningful.
+    tab._method_combo.setCurrentIndex(tab._method_combo.findData(OptimizerMethod.GRID))
+    # Opt-in to Variable for "fast" (default is Fixed). Narrow the
+    # range so the Grid hard-cap doesn't fire.
+    fast_row = tab._range_editor._rows["fast"]
+    fast_row._variable_cb.setChecked(True)
+    fast_row._int_low.setValue(10)
+    fast_row._int_high.setValue(15)
     start = datetime(2026, 1, 1, tzinfo=UTC)
     end = start + timedelta(days=7)
     tab._start_edit.setDateTime(
@@ -249,7 +261,9 @@ def test_double_click_emits_replay_requested(qapp: QApplication) -> None:
 
 def test_dashboard_button_disabled_for_grid_method(qapp: QApplication) -> None:
     tab = _build_tab(qapp)
-    # Default method is Grid; Persist checked or not -- button stays disabled.
+    # Force Grid (default is now Bayesian). Persist checked or not —
+    # dashboard button stays disabled for non-Bayesian methods.
+    tab._method_combo.setCurrentIndex(tab._method_combo.findData(OptimizerMethod.GRID))
     tab._persist_cb.setChecked(True)
     tab.set_state(OptimizerTabState.RUNNING)
     assert not tab._dashboard_btn.isEnabled()
@@ -287,8 +301,9 @@ def test_dashboard_button_idle_state_disables_even_with_bayesian_persist(
 def test_heatmap_renders_when_two_variables(qapp: QApplication) -> None:
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
-    # Pin "threshold" so only fast + slow are variable.
-    tab._range_editor._rows["threshold"]._variable_cb.setChecked(False)
+    # Default is FIXED — opt-in to Variable on the two we want plotted.
+    tab._range_editor._rows["fast"]._variable_cb.setChecked(True)
+    tab._range_editor._rows["slow"]._variable_cb.setChecked(True)
     tab.reset_for_new_run(n_planned_trials=4)
     for i, (x, y) in enumerate([(5, 10), (5, 20), (10, 10), (10, 20)]):
         tab.add_trial(_trial(i, x=x, y=y, value=float(i)))
@@ -299,7 +314,9 @@ def test_heatmap_renders_when_two_variables(qapp: QApplication) -> None:
 def test_heatmap_unavailable_when_three_variables(qapp: QApplication) -> None:
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
-    # All three params Variable (default).
+    # All three rows Variable — heatmap only renders for exactly 2.
+    for name in ("fast", "slow", "threshold"):
+        tab._range_editor._rows[name]._variable_cb.setChecked(True)
     tab.reset_for_new_run(n_planned_trials=2)
     tab.add_trial(_trial(0, x=5, y=10, value=1.0))
     # Hint page visible (index 1).
@@ -628,8 +645,9 @@ def test_heatmap_renders_2var_sweep(qapp: QApplication) -> None:
     """
     tab = _build_tab(qapp)
     tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
-    # Pin `threshold` to leave just fast + slow variable.
-    tab._range_editor._rows["threshold"]._variable_cb.setChecked(False)
+    # Default is FIXED — opt-in to Variable on fast + slow only.
+    tab._range_editor._rows["fast"]._variable_cb.setChecked(True)
+    tab._range_editor._rows["slow"]._variable_cb.setChecked(True)
     tab.reset_for_new_run(n_planned_trials=4)
     grid = [(5, 10, 0.5), (5, 20, 1.0), (10, 10, 1.5), (10, 20, 2.0)]
     for i, (x, y, v) in enumerate(grid):
@@ -776,3 +794,115 @@ def test_export_csv_writes_all_trials_and_params(qapp: QApplication, tmp_path: A
     assert rows[1][header.index("trial_number")] == "1"
     assert rows[1][header.index("param_fast")] == "8"
     assert rows[2][header.index("trial_number")] == "0"
+
+
+# ─── run-button gating (validity + grid cap) ──────────────────────────────
+
+
+def test_run_button_disabled_until_strategy_picked(qapp: QApplication) -> None:
+    """No strategy → no rows → Run disabled with a hint."""
+    tab = OptimizerTab()
+    assert not tab._run_btn.isEnabled()
+    assert "strategy" in tab._run_btn.toolTip().lower()
+
+
+def test_run_button_disabled_when_no_variable_param(qapp: QApplication) -> None:
+    """Strategy picked but every row Fixed (the new default) → Run
+    disabled because there's nothing to sweep."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    assert not tab._run_btn.isEnabled()
+    assert "variable" in tab._run_btn.toolTip().lower()
+
+
+def test_run_button_enabled_after_variable_opt_in(qapp: QApplication) -> None:
+    """Checking Variable on one row with valid ranges enables Run."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab._range_editor._rows["fast"]._variable_cb.setChecked(True)
+    assert tab._run_btn.isEnabled()
+    assert tab._run_btn.toolTip() == ""
+
+
+def test_run_button_disabled_when_range_invalid(qapp: QApplication) -> None:
+    """Variable row with bounds outside the descriptor → Run disabled
+    with a per-row tooltip naming the offending param."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    row = tab._range_editor._rows["fast"]
+    row._variable_cb.setChecked(True)
+    # Force an out-of-bounds low value via the spinbox API (bypass the
+    # clamp so we exercise the validator).
+    row._int_low.setMinimum(0)
+    row._int_low.setValue(0)  # descriptor.low = 2
+    assert not tab._run_btn.isEnabled()
+    tt = tab._run_btn.toolTip().lower()
+    assert "fast" in tt
+    assert "invalid" in tt
+
+
+def test_run_button_disabled_when_grid_exceeds_cap(qapp: QApplication) -> None:
+    """Grid + huge Variable range → Run disabled with a count in the
+    tooltip and a "switch to Bayesian" hint."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab._method_combo.setCurrentIndex(tab._method_combo.findData(OptimizerMethod.GRID))
+    # Set all three rows Variable; with descriptor defaults the
+    # cartesian product blows past 10_000.
+    for name in ("fast", "slow", "threshold"):
+        tab._range_editor._rows[name]._variable_cb.setChecked(True)
+    assert not tab._run_btn.isEnabled()
+    tt = tab._run_btn.toolTip().lower()
+    assert "grid" in tt
+    assert "bayesian" in tt
+
+
+def test_run_button_enabled_for_bayesian_even_with_huge_search_space(
+    qapp: QApplication,
+) -> None:
+    """Bayesian / Random aren't gated by Grid cap — n_trials is the
+    form input, not the cartesian product."""
+    tab = _build_tab(qapp)
+    tab._strategy_combo.setCurrentIndex(tab._strategy_combo.findText("SmaCrossover"))
+    tab._method_combo.setCurrentIndex(tab._method_combo.findData(OptimizerMethod.BAYESIAN))
+    for name in ("fast", "slow", "threshold"):
+        tab._range_editor._rows[name]._variable_cb.setChecked(True)
+    assert tab._run_btn.isEnabled()
+
+
+def test_default_method_is_bayesian(qapp: QApplication) -> None:
+    """Primary use-case is intelligent 200-500-trial search; Grid is
+    edge-case for 2-var heatmaps. The combo defaults accordingly."""
+    tab = OptimizerTab()
+    assert tab._current_method() is OptimizerMethod.BAYESIAN
+
+
+def test_default_trials_is_300(qapp: QApplication) -> None:
+    """Bayesian default budget: 300 trials. Match the primary
+    use-case so the user can hit Run without re-typing the count."""
+    tab = OptimizerTab()
+    assert tab._trials_spin.value() == 300
+
+
+def test_float_low_with_tiny_descriptor_low_survives_round_trip(
+    qapp: QApplication,
+) -> None:
+    """Regression: pip_size has descriptor low=1e-5; the spinbox must
+    NOT round it to 0.0. Default decimals must accommodate the low."""
+    from tradeview.gui.widgets.range_editor import RangeEditor  # noqa: PLC0415
+
+    class _PipParam(Strategy):
+        version = "0.1.0"
+        timeframes = (Timeframe.M5,)
+        pip_size = FloatParam(default=1.0, low=1e-5, high=10.0, step=1e-5)
+
+        def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:  # pragma: no cover
+            pass
+
+    editor = RangeEditor()
+    editor.set_strategy(_PipParam)
+    row = editor._rows["pip_size"]
+    # The spinbox value should equal the descriptor low (within float
+    # precision), not 0.0.
+    assert row._float_low.value() > 0.0
+    assert abs(row._float_low.value() - 1e-5) < 1e-6

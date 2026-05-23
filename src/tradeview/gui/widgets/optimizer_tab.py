@@ -151,6 +151,13 @@ _TABLE_COLUMNS = (
 # threshold is generous; in practice once the user sees 10000-trial
 # Grid sweeps the confirmation feels welcome.
 _LONG_RUN_THRESHOLD_SECONDS = 5 * 60
+# Grid-search hard cap. Bayesian/Random pull their budget from the
+# trials-spin form input, so the user picks the count explicitly. Grid
+# builds the Cartesian product, which blows up on default ranges: 12
+# variable params * ~20 grid points each = 10^15 trials. We refuse to
+# run grids beyond this size and surface the count in a tooltip so the
+# user can either switch to Bayesian or narrow ranges.
+_GRID_MAX_TRIALS = 10_000
 # How many seconds per (trial * 1000 bars) we assume when ETA is
 # computed pre-run. Tuned empirically off Phase 5b benchmarks — a
 # minimal-indicator strategy on M5 NQ data sat around 0.4 s per
@@ -209,6 +216,13 @@ class OptimizerTab(QWidget):
         self._method_combo = QComboBox(self)
         for m in OptimizerMethod:
             self._method_combo.addItem(m.value.title(), m)
+        # Default to Bayesian: the primary use-case is a 200-500-trial
+        # intelligent search. Grid is an edge-case for 1-2-param
+        # heatmap visualisations and explodes catastrophically on
+        # higher-dim default ranges.
+        bayes_idx = self._method_combo.findData(OptimizerMethod.BAYESIAN)
+        if bayes_idx >= 0:
+            self._method_combo.setCurrentIndex(bayes_idx)
         cfg_form.addRow("Method:", self._method_combo)
 
         self._symbol_combo = QComboBox(self)
@@ -244,7 +258,11 @@ class OptimizerTab(QWidget):
 
         self._trials_spin = QSpinBox(self)
         self._trials_spin.setRange(1, 100_000)
-        self._trials_spin.setValue(50)
+        # Default 300 reflects the primary use-case: a Bayesian sweep
+        # with ~hundreds of trials. Bayesian/Random need an explicit
+        # budget (the trials-spin), so we pick a workable default
+        # instead of forcing the user to type one.
+        self._trials_spin.setValue(300)
         cfg_form.addRow("Trials:", self._trials_spin)
 
         self._persist_cb = QCheckBox("Persist Optuna study (enables dashboard)", self)
@@ -387,6 +405,17 @@ class OptimizerTab(QWidget):
         # Initial sync.
         self._refresh_dashboard_btn()
 
+        # Wire Run-button gating. Any of these inputs changing can
+        # flip the Run button between enabled / disabled — invalid
+        # ranges, oversized Grid, or no Variable params at all.
+        self._range_editor.validityChanged.connect(self._reevaluate_runnability)
+        self._range_editor.rangesChanged.connect(self._reevaluate_runnability)
+        self._method_combo.currentIndexChanged.connect(self._reevaluate_runnability)
+        self._trials_spin.valueChanged.connect(self._reevaluate_runnability)
+        # Initial sync; no rows yet so Run stays disabled until a
+        # strategy is picked and a Variable row exists.
+        self._reevaluate_runnability()
+
     # ─── public setters used by MainWindow ───────────────────────────
 
     def set_strategies(self, strategies: dict[str, type[Strategy]]) -> None:
@@ -454,10 +483,13 @@ class OptimizerTab(QWidget):
         """
         self._state = state
         if state is OptimizerTabState.IDLE:
+            # Defer to the validity gate — set_state's "enabled" is a
+            # lower-bound for IDLE; ranges may still be invalid.
             self._run_btn.setEnabled(True)
             self._stop_btn.setEnabled(False)
             self._stop_btn.setText("Stop")
             self._status_label.setText(message or "Idle.")
+            self._reevaluate_runnability()
         elif state is OptimizerTabState.RUNNING:
             self._run_btn.setEnabled(False)
             self._stop_btn.setEnabled(True)
@@ -473,11 +505,13 @@ class OptimizerTab(QWidget):
             self._stop_btn.setEnabled(False)
             self._stop_btn.setText("Stop")
             self._status_label.setText(message or "Done.")
+            self._reevaluate_runnability()
         elif state is OptimizerTabState.FAILED:
             self._run_btn.setEnabled(True)
             self._stop_btn.setEnabled(False)
             self._stop_btn.setText("Stop")
             self._status_label.setText(message or "Failed.")
+            self._reevaluate_runnability()
         self._refresh_dashboard_btn()
 
     def reset_for_new_run(self, n_planned_trials: int) -> None:
@@ -616,8 +650,8 @@ class OptimizerTab(QWidget):
             answer = QMessageBox.question(
                 self,
                 "Long optimizer run",
-                f"{planned_trials} trials x ~{(end - start).days} days ~= {eta_minutes} min "
-                f"estimated wall-clock. Continue?",
+                f"{planned_trials:,} trials x ~{(end - start).days} days "
+                f"~= {eta_minutes:,} min estimated wall-clock. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -853,6 +887,65 @@ class OptimizerTab(QWidget):
             OptimizerTabState.STOPPING,
         )
         self._dashboard_btn.setEnabled(is_bayesian and persist and ready_state)
+
+    def _reevaluate_runnability(self, *_args: Any) -> None:
+        """Re-gate the Run button based on range validity + Grid size.
+
+        Disable reasons (in priority order):
+        1. The tab is in a non-IDLE state (Running / Stopping / etc.).
+        2. No strategy picked yet (no rows in the range editor).
+        3. No Variable params (Grid would do 1 trial; Bayesian / Random
+           would have no search space at all).
+        4. A range row is invalid (step / bounds violation).
+        5. Method is GRID and the Cartesian product exceeds
+           ``_GRID_MAX_TRIALS``.
+
+        We set a tooltip explaining the block so the user doesn't have
+        to guess. The IDLE-state path clears the tooltip.
+        """
+        # Skip while a run is in flight — set_state already locked the
+        # button down, and we don't want to spuriously re-enable it.
+        if self._state in (OptimizerTabState.RUNNING, OptimizerTabState.STOPPING):
+            return
+        # No strategy → no rows. Disabled with a hint.
+        if not self._range_editor._rows:
+            self._run_btn.setEnabled(False)
+            self._run_btn.setToolTip("Pick a strategy to configure parameter ranges.")
+            return
+        # No Variable params → nothing to sweep.
+        if not self._range_editor.variable_param_names():
+            self._run_btn.setEnabled(False)
+            self._run_btn.setToolTip(
+                "Check 'Variable' on at least one parameter to define a search space."
+            )
+            return
+        # Invalid range row → disabled with a per-row tooltip.
+        if not self._range_editor.is_valid():
+            bad = self._range_editor.first_invalid_param_name()
+            self._run_btn.setEnabled(False)
+            self._run_btn.setToolTip(
+                f"Parameter '{bad}' has an invalid range "
+                "(step must be > 0; low/high must stay within the descriptor)."
+            )
+            return
+        # Grid hard cap: build_search_space to count grid points. We
+        # silently catch validator errors here — those are caught above
+        # via is_valid(), this is a belt-and-suspenders.
+        if self._current_method() is OptimizerMethod.GRID:
+            try:
+                size = self._range_editor.build_search_space().size()
+            except (ValueError, KeyError, RuntimeError):
+                size = None
+            if size is not None and size > _GRID_MAX_TRIALS:
+                self._run_btn.setEnabled(False)
+                self._run_btn.setToolTip(
+                    f"Grid would produce {size:,} trials (cap "
+                    f"{_GRID_MAX_TRIALS:,}). Switch to Bayesian or narrow ranges."
+                )
+                return
+        # All good.
+        self._run_btn.setEnabled(True)
+        self._run_btn.setToolTip("")
 
     # ─── sort + export helpers ──────────────────────────────────────
 

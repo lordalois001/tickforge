@@ -201,18 +201,23 @@ def test_categorical_row_empty_selection_falls_back_to_all(qapp: QApplication) -
 
 
 def test_pinned_row_drops_out_of_variable_names(qapp: QApplication) -> None:
+    """Default is FIXED — opt-in to Variable for the two we want to
+    sweep, leave "mode" pinned."""
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
-    editor._rows["mode"]._variable_cb.setChecked(False)
+    editor._rows["fast"]._variable_cb.setChecked(True)
+    editor._rows["slope"]._variable_cb.setChecked(True)
     assert set(editor.variable_param_names()) == {"fast", "slope"}
 
 
 def test_build_search_space_only_uses_variable_rows(qapp: QApplication) -> None:
     """Pinned rows must NOT appear in the search-space overrides
-    (the optimizer would otherwise sweep them at descriptor default)."""
+    (the optimizer would otherwise sweep them at descriptor default).
+    Variable rows must be explicitly opted-in."""
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
-    editor._rows["mode"]._variable_cb.setChecked(False)
+    editor._rows["fast"]._variable_cb.setChecked(True)
+    editor._rows["slope"]._variable_cb.setChecked(True)
     space = editor.build_search_space()
     assert set(space.ranges) == {"fast", "slope"}
 
@@ -222,6 +227,7 @@ def test_build_search_space_with_log_float(qapp: QApplication) -> None:
     editor = RangeEditor()
     editor.set_strategy(_LogFloat)
     row = editor._rows["lr"]
+    row._variable_cb.setChecked(True)
     assert isinstance(row.range_spec(), FloatRange)
     space = editor.build_search_space()
     rng = space.ranges["lr"]
@@ -244,8 +250,9 @@ def test_ranges_changed_signal_fires_on_edit(qapp: QApplication) -> None:
 # ─── polish: variable/fixed visual swap ─────────────────────────────────────
 
 
-def test_unchecking_variable_swaps_to_fixed_display(qapp: QApplication) -> None:
-    """A pinned row hides the range inputs and shows ``= <default>``.
+def test_toggling_variable_swaps_display_pages(qapp: QApplication) -> None:
+    """Default is FIXED (stack page 1, "= <default>" label). Checking
+    Variable swaps to page 0 (range inputs). Unchecking swaps back.
 
     The user shouldn't see greyed-out spinboxes — there's nothing
     meaningful to edit for a fixed param, so the row becomes a clean
@@ -254,14 +261,18 @@ def test_unchecking_variable_swaps_to_fixed_display(qapp: QApplication) -> None:
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
     row = editor._rows["fast"]
-    # Start: variable → stack page 0 (range inputs visible).
+    # Initial: FIXED (page 1).
+    assert row._stack.currentIndex() == 1
+    assert row._badge.text() == "FIXED"
+    assert row._fixed_label.text() == f"= {row.descriptor.default}"
+
+    row._variable_cb.setChecked(True)
     assert row._stack.currentIndex() == 0
     assert row._badge.text() == "VARIABLE"
 
     row._variable_cb.setChecked(False)
     assert row._stack.currentIndex() == 1
     assert row._badge.text() == "FIXED"
-    assert row._fixed_label.text() == f"= {row.descriptor.default}"
 
 
 # ─── polish: step validation ────────────────────────────────────────────────
@@ -281,6 +292,7 @@ def test_is_valid_reports_false_when_float_step_is_zero(qapp: QApplication) -> N
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
     row = editor._rows["slope"]
+    row._variable_cb.setChecked(True)
     # Force the step to a non-positive value via the QDoubleSpinBox's
     # public setRange + setValue API. Real Qt would normally clamp to
     # the spinbox's min (1e-9 here), but the validator-style check
@@ -299,6 +311,7 @@ def test_fixed_row_with_zero_step_does_not_fail_validity(qapp: QApplication) -> 
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
     row = editor._rows["slope"]
+    row._variable_cb.setChecked(True)
     row._float_step.setMinimum(0.0)
     row._float_step.setValue(0.0)
     assert not editor.is_valid()
@@ -309,9 +322,10 @@ def test_fixed_row_with_zero_step_does_not_fail_validity(qapp: QApplication) -> 
 def test_validity_changed_signal_fires_on_flip(qapp: QApplication) -> None:
     editor = RangeEditor()
     editor.set_strategy(_AllThreeParams)
+    row = editor._rows["slope"]
+    row._variable_cb.setChecked(True)
     fired: list[bool] = []
     editor.validityChanged.connect(fired.append)
-    row = editor._rows["slope"]
     row._float_step.setMinimum(0.0)
     row._float_step.setValue(0.0)
     assert fired and fired[-1] is False
