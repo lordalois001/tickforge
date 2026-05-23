@@ -122,11 +122,26 @@ nach GUI gerouted oder die UI rendert nicht live (asyncio + Qt Event-Loop Issue)
 ### Commit-Stack
 
 ```
+d8e09d9 feat(backtest-progress): live "Bar X/Y (Z%) — ETA" status during run
+e3f14b3 feat(optimizer-tab): auto-sort by Objective + manual override + CSV export
+d057514 fix(test): unblock optimizer_tab full-file pytest hang
+b159351 docs: add resume.md for pause-point handover
 f872b08 chore(wip): pause point — Stream-4 optimizer-tab WIP + partial hang fix
 7fe2987 perf(engine): hoist per-1s overhead out of run_with_bars — ~4% / -0.27s @ 1mo
 4c60569 docs(perf): backtest engine profile baseline + top-10 hotpaths
 fdfbc9d fix(gui): Output-Tab populating nach Backtest-Run (#37)   ← main
 ```
+
+### Phase-Status (Session 2026-05-23)
+
+| Phase | Status | Notes |
+|---|---|---|
+| A — Hang-Bug fixen | ✅ DONE | `menu.exec()` blocked: PySide6 C++ slot bypasses Python attr lookup. Refactored to patchable `_exec_context_menu`. 35/35 optimizer_tab tests green; ruff clean. |
+| B — RT Backtest-Progress | ✅ DONE (partial) | `progressDetail(processed, total, eta)` signal + `set_progress_detail` slot. Status renders "Bar X/Y (Z%) — ETA Z s/m". **Backtest stop-button deferred** (needs engine `threading.Event` in hot loop). |
+| C — RT Optimizer-Progress | ⚠️ unverified | `add_trial` was already wired by Stream-4 WIP. Live-update path exists; needs end-to-end run to confirm trials appear during sweep, not after. |
+| D — Auto-Sort + CSV | ✅ DONE (core) | Auto-sort by Objective DESC, manual override + reset button, CSV export in table-view order. **Dynamic per-param columns deferred** — needs `_TABLE_COLUMNS` static-index refactor; sort code currently relies on `_OBJECTIVE_COL = 2`. |
+| E — Cache-Hit-Rate + Heatmap | ✅ DONE | Cache label updates via `_update_cache_hit_rate_from_trials`; heatmap renders for 2-Var sweeps. Both have green unit tests. |
+| F — Integration + PR-Finalize | 🔄 PENDING | Needs a real DB-backed end-to-end run (1mo NQ_100 backtest + 5-trial optimizer) to verify all the live signals fire correctly. Then PR-body + ready + merge. |
 
 ### Was die Commits enthalten
 
