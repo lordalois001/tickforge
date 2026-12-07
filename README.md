@@ -5,7 +5,8 @@ A Python platform for backtests with 1-second accurate replay and a parameter op
 ## Features
 
 - Desktop GUI (PySide6 + pyqtgraph), dark theme with light blue accents
-- Data sources: CSV and Dukascopy Parquet
+- Data sources: CSV, Dukascopy Parquet and futures minute CSVs (`tickforge ingest futures --dir <folder>`)
+- No market data in the repository: data lives only in your local database
 - TimescaleDB for 1s OHLC + volume (total, tick count, buy/sell split, VWAP) with continuous aggregates for 1m/5m/15m
 - Backtest engine with second-accurate order simulation, slippage and commission
 - Replay mode: every backtest trade can be traced
@@ -78,7 +79,7 @@ uv run pytest
 ### Start the app
 
 ```bash
-uv run tickforge
+uv run tickforge gui
 ```
 
 ## Project structure

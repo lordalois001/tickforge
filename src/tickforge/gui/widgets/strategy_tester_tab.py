@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QDateTimeEdit,
     QDoubleSpinBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -42,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from tickforge.data.types import Timeframe
 from tickforge.gui.theme import colors
+from tickforge.gui.widgets.forms import left_aligned
 from tickforge.gui.widgets.parameter_editor import ParameterEditor
 from tickforge.strategy.base import Strategy
 
@@ -79,6 +79,14 @@ class RunRequest:
 _TF_OPTIONS: tuple[Timeframe, ...] = (Timeframe.M1, Timeframe.M5, Timeframe.M15)
 
 
+_PRESETS: tuple[tuple[str, int], ...] = (("1W", 7), ("1M", 30), ("3M", 91), ("1Y", 365))
+
+
+def _to_qdt(value: datetime) -> QDateTime:
+    # `QDateTime` has no Python-datetime overload; round-trip through ISO.
+    return QDateTime.fromString(value.strftime("%Y-%m-%dT%H:%M:%S"), Qt.DateFormat.ISODate)
+
+
 class StrategyTesterTab(QWidget):
     """The Strategy-Tester input panel.
 
@@ -97,83 +105,119 @@ class StrategyTesterTab(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(11, 11, 11, 11)
-        outer.setSpacing(11)
+        outer.setSpacing(8)
 
-        # ─── config group ────────────────────────────────────────────────
-        config = QGroupBox("Configuration", self)
-        cfg_form = QFormLayout(config)
-        cfg_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        cfg_form.setSpacing(8)
-
+        # Symbol and timeframe are chosen in the top bar; these combos only
+        # carry the value into the RunRequest.
         self._symbol_combo = QComboBox(self)
-        cfg_form.addRow("Symbol:", self._symbol_combo)
-
+        self._symbol_combo.setVisible(False)
         self._tf_combo = QComboBox(self)
+        self._tf_combo.setVisible(False)
         for tf in _TF_OPTIONS:
             self._tf_combo.addItem(tf.value, tf)
         self._tf_combo.setCurrentText(Timeframe.M5.value)
-        cfg_form.addRow("Timeframe:", self._tf_combo)
 
-        # Default range: last 30 days ending now. `QDateTime` doesn't
-        # accept a Python `datetime` directly in PySide6 (no auto-
-        # convert overload); use `fromString` round-trip via ISO.
-        end_default = datetime.now(UTC).replace(microsecond=0)
-        start_default = end_default - timedelta(days=30)
-        _start_qdt = QDateTime.fromString(
-            start_default.strftime("%Y-%m-%dT%H:%M:%S"), Qt.DateFormat.ISODate
-        )
-        _end_qdt = QDateTime.fromString(
-            end_default.strftime("%Y-%m-%dT%H:%M:%S"), Qt.DateFormat.ISODate
-        )
-        self._start_edit = QDateTimeEdit(_start_qdt, self)
-        self._end_edit = QDateTimeEdit(_end_qdt, self)
-        for edit in (self._start_edit, self._end_edit):
-            edit.setDisplayFormat("yyyy-MM-dd HH:mm")
-            edit.setCalendarPopup(True)
-        cfg_form.addRow("Start:", self._start_edit)
-        cfg_form.addRow("End:", self._end_edit)
-
+        outer.addWidget(self._heading("Strategy"))
         self._strategy_combo = QComboBox(self)
         self._strategy_combo.currentIndexChanged.connect(self._on_strategy_changed)
-        cfg_form.addRow("Strategy:", self._strategy_combo)
+        outer.addWidget(self._strategy_combo)
 
-        self._slippage_spin = QSpinBox(self)
-        self._slippage_spin.setRange(0, 100)
-        cfg_form.addRow("Slippage (ticks):", self._slippage_spin)
+        # ─── period ──────────────────────────────────────────────────────
+        outer.addWidget(self._heading("Period"))
+        end_default = datetime.now(UTC).replace(microsecond=0)
+        start_default = end_default - timedelta(days=30)
+        self._start_edit = QDateTimeEdit(_to_qdt(start_default), self)
+        self._end_edit = QDateTimeEdit(_to_qdt(end_default), self)
+        dates = left_aligned(QFormLayout())
+        for label, edit in (("From", self._start_edit), ("To", self._end_edit)):
+            edit.setDisplayFormat("yyyy-MM-dd")
+            edit.setCalendarPopup(True)
+            dates.addRow(label, edit)
+        outer.addLayout(dates)
 
-        self._commission_spin = QDoubleSpinBox(self)
-        self._commission_spin.setRange(0.0, 1000.0)
-        self._commission_spin.setDecimals(2)
-        cfg_form.addRow("Commission / contract:", self._commission_spin)
+        self._data_end: datetime | None = None
+        self._data_start: datetime | None = None
+        self._preset_buttons: dict[str, QPushButton] = {}
+        presets = QHBoxLayout()
+        presets.setSpacing(4)
+        for text, days in _PRESETS:
+            button = QPushButton(text, self)
+            button.setProperty("preset", True)
+            button.setEnabled(False)
+            button.clicked.connect(lambda _checked=False, d=days: self._apply_preset(d))
+            self._preset_buttons[text] = button
+            presets.addWidget(button)
+        outer.addLayout(presets)
+        self._data_label = QLabel("", self)
+        self._data_label.setProperty("secondary", True)
+        self._data_label.setWordWrap(True)
+        outer.addWidget(self._data_label)
 
-        outer.addWidget(config)
-
-        # ─── parameter editor ────────────────────────────────────────────
-        self._params_box = QGroupBox("Parameters", self)
-        self._params_layout = QFormLayout(self._params_box)
-        outer.addWidget(self._params_box)
-
-        # ─── action row ──────────────────────────────────────────────────
-        action_row = QHBoxLayout()
+        # ─── run ─────────────────────────────────────────────────────────
         self._run_btn = QPushButton("Run Backtest", self)
+        self._run_btn.setProperty("primary", True)
+        self._run_btn.setMinimumHeight(36)
         self._run_btn.clicked.connect(self._on_run_clicked)
-        action_row.addWidget(self._run_btn)
+        outer.addWidget(self._run_btn)
 
         self._progress = QProgressBar(self)
         self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.setTextVisible(True)
         self._progress.setVisible(False)
-        action_row.addWidget(self._progress, 1)
-
+        outer.addWidget(self._progress)
         self._status_label = QLabel("", self)
-        self._status_label.setStyleSheet(f"color: {colors.text_secondary};")
-        action_row.addWidget(self._status_label)
+        self._status_label.setWordWrap(True)
+        outer.addWidget(self._status_label)
 
-        outer.addLayout(action_row)
+        # ─── parameters + costs ──────────────────────────────────────────
+        outer.addWidget(self._heading("Parameters"))
+        self._params_box = QWidget(self)
+        self._params_layout = left_aligned(QFormLayout(self._params_box))
+        self._params_layout.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self._params_box)
+
+        outer.addWidget(self._heading("Costs"))
+        costs = left_aligned(QFormLayout())
+        self._slippage_spin = QSpinBox(self)
+        self._slippage_spin.setRange(0, 100)
+        costs.addRow("Slippage (ticks)", self._slippage_spin)
+        self._commission_spin = QDoubleSpinBox(self)
+        self._commission_spin.setRange(0.0, 1000.0)
+        self._commission_spin.setDecimals(2)
+        costs.addRow("Commission / contract", self._commission_spin)
+        outer.addLayout(costs)
         outer.addStretch(1)
 
-    # ─── public API ──────────────────────────────────────────────────────
+    def _heading(self, text: str) -> QLabel:
+        label = QLabel(text, self)
+        label.setProperty("label", True)
+        return label
+
+    def set_symbol(self, symbol: str) -> None:
+        self._symbol_combo.setCurrentText(symbol)
+
+    def set_timeframe(self, timeframe: Timeframe) -> None:
+        self._tf_combo.setCurrentText(timeframe.value)
+
+    def set_data_range(self, first: datetime | None, last: datetime | None) -> None:
+        """Show what is stored and preselect the most recent month of it."""
+        self._data_start, self._data_end = first, last
+        for button in self._preset_buttons.values():
+            button.setEnabled(last is not None)
+        if first is None or last is None:
+            self._data_label.setText("No data stored for this symbol.")
+            return
+        self._data_label.setText(f"Data: {first:%Y-%m-%d} to {last:%Y-%m-%d}")
+        self._apply_preset(30)
+
+    def _apply_preset(self, days: int) -> None:
+        if self._data_start is None or self._data_end is None:
+            return
+        # The end is exclusive: use the midnight after the last stored bar.
+        end = self._data_end.replace(hour=0, minute=0, second=0, microsecond=0)
+        end += timedelta(days=1)
+        first_day = self._data_start.replace(hour=0, minute=0, second=0, microsecond=0)
+        self._end_edit.setDateTime(_to_qdt(end))
+        self._start_edit.setDateTime(_to_qdt(max(first_day, end - timedelta(days=days))))
 
     def set_symbols(self, symbols: list[str]) -> None:
         current = self._symbol_combo.currentText() or None
@@ -253,6 +297,9 @@ class StrategyTesterTab(QWidget):
         editor = ParameterEditor(cls)
         self._params_editor = editor
         self._params_layout.addRow(editor)
+
+    def select_strategy(self, name: str) -> None:
+        self._strategy_combo.setCurrentText(name)
 
     def costs(self) -> tuple[int, float]:
         """Current (slippage ticks, commission per contract) inputs."""

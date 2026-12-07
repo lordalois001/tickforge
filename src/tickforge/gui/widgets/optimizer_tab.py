@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableView,
@@ -62,6 +63,7 @@ from PySide6.QtWidgets import (
 )
 
 from tickforge.gui.theme import colors
+from tickforge.gui.widgets.forms import left_aligned
 from tickforge.gui.widgets.optimizer_heatmap import OptimizerHeatmapPane
 from tickforge.gui.widgets.range_editor import RangeEditor
 from tickforge.optimization.trial import Trial
@@ -199,14 +201,25 @@ class OptimizerTab(QWidget):
         self._run_method: OptimizerMethod = OptimizerMethod.GRID
         self._planned_trials: int = 0
 
-        outer = QVBoxLayout(self)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        settings_page = QWidget()
+        settings = QVBoxLayout(settings_page)
+        settings.setContentsMargins(0, 0, 0, 0)
+        settings_scroll = QScrollArea(self)
+        settings_scroll.setWidgetResizable(True)
+        settings_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        settings_scroll.setWidget(settings_page)
+        settings_scroll.setFixedWidth(560)
+        root.addWidget(settings_scroll)
+        outer = QVBoxLayout()
+        root.addLayout(outer, 1)
         outer.setContentsMargins(11, 11, 11, 11)
         outer.setSpacing(11)
 
         # ─── config form ─────────────────────────────────────────────
         config = QGroupBox("Configuration", self)
-        cfg_form = QFormLayout(config)
-        cfg_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        cfg_form = left_aligned(QFormLayout(config))
         cfg_form.setSpacing(8)
 
         self._strategy_combo = QComboBox(self)
@@ -268,15 +281,22 @@ class OptimizerTab(QWidget):
         self._persist_cb = QCheckBox("Persist Optuna study (enables dashboard)", self)
         cfg_form.addRow("", self._persist_cb)
 
-        outer.addWidget(config)
+        settings.addWidget(config)
 
         # ─── range editor ────────────────────────────────────────────
         range_box = QGroupBox("Parameter Ranges", self)
         range_box_layout = QVBoxLayout(range_box)
         range_box_layout.setContentsMargins(8, 8, 8, 8)
         self._range_editor = RangeEditor(self)
-        range_box_layout.addWidget(self._range_editor)
-        outer.addWidget(range_box)
+        # The range rows are wide; they scroll on their own so the form above
+        # stays fully visible.
+        range_scroll = QScrollArea(range_box)
+        range_scroll.setWidgetResizable(True)
+        range_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        range_scroll.setMinimumHeight(260)
+        range_scroll.setWidget(self._range_editor)
+        range_box_layout.addWidget(range_scroll)
+        settings.addWidget(range_box)
 
         # ─── action row ──────────────────────────────────────────────
         action_row = QHBoxLayout()
@@ -419,6 +439,19 @@ class OptimizerTab(QWidget):
         self._reevaluate_runnability()
 
     # ─── public setters used by MainWindow ───────────────────────────
+
+    def set_symbol(self, symbol: str) -> None:
+        self._symbol_combo.setCurrentText(symbol)
+
+    def set_data_range(self, first: datetime | None, last: datetime | None) -> None:
+        """Preselect the most recent month of stored data."""
+        if first is None or last is None:
+            return
+        end = last.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        start = max(first, end - timedelta(days=30))
+        for edit, value in ((self._start_edit, start), (self._end_edit, end)):
+            iso = value.strftime("%Y-%m-%dT%H:%M:%S")
+            edit.setDateTime(QDateTime.fromString(iso, Qt.DateFormat.ISODate))
 
     def set_strategies(self, strategies: dict[str, type[Strategy]]) -> None:
         """Populate the strategy combo from the discovery registry."""

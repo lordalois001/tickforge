@@ -36,6 +36,27 @@ htmlcov/
 !/data/.gitkeep
 *.csv
 *.parquet
+# Keine Marktdaten ins Repo (siehe tests/unit/test_no_market_data.py)
+*.tsv
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.bi5
+*.dbn
+*.zst
+*.zip
+*.gz
+*.7z
+*.duckdb
+*.sqlite
+*.sqlite3
+*.dump
+*.pkl
+*.npy
+*.npz
+*.xlsx
+*.jsonl
 *.duckdb
 *.duckdb.wal
 
