@@ -22,6 +22,7 @@ Cancelling the parent cancels its children regardless of state.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 from tradeview.backtest.commission import CommissionModel, PerContract
@@ -233,6 +234,10 @@ class SimulatedBroker:
         self._orders[tp_id] = _with_oco(self._orders[tp_id], sl_id)
         return parent_id
 
+    def mark_stop_triggered(self, order_id: int) -> None:
+        """A stop-limit whose stop was hit works as a plain limit from now on."""
+        self._orders[order_id] = replace(self._orders[order_id], stop_triggered=True)
+
     def cancel(self, order_id: int) -> None:
         if order_id not in self._orders:
             raise KeyError(f"unknown order id {order_id}")
@@ -351,8 +356,26 @@ class SimulatedBroker:
             if order.linked_oco_id is not None:
                 self._mark_cancelled(order.linked_oco_id)
 
+        previous_qty = self._position.qty
         trade = self._update_position(fill)
+        self._cancel_orphaned_brackets(previous_qty, fill.order_id)
         return trade
+
+    def _cancel_orphaned_brackets(self, previous_qty: int, filled_order_id: int) -> None:
+        """Cancel SL/TP orders whose position no longer exists.
+
+        Applies when a fill flattens or reverses the position. On a reversal
+        the children of the reversing order itself protect the new position
+        and stay live.
+        """
+        new_qty = self._position.qty
+        if previous_qty == 0 or previous_qty * new_qty > 0:
+            return
+        for oid in list(self._pending_ids):
+            parent_id = self._orders[oid].parent_id
+            if parent_id is None or (new_qty != 0 and parent_id == filled_order_id):
+                continue
+            self._mark_cancelled(oid)
 
     def equity(self, *, mark_price: float) -> float:
         """`cash + unrealized(mark_price)`. Never add Σ(realized) on top —
@@ -428,9 +451,11 @@ class SimulatedBroker:
             commission=attributed_commission,
             slippage=0.0,
         )
+        # A reversing fill pays one commission for both legs: split it by qty.
+        exit_commission = fill.commission * closing_qty / abs(incoming)
         trade = Trade(
             entry=entry_snapshot,
-            exit=fill,
+            exit=replace(fill, commission=exit_commission),
             qty=closing_qty,
             point_value=self._point_value,
         )
@@ -457,7 +482,7 @@ class SimulatedBroker:
                 avg_entry_price=fill.price,
             )
             self._open_entry_fill = fill
-            self._open_entry_commission = fill.commission
+            self._open_entry_commission = fill.commission - exit_commission
             self._open_entry_qty = abs(remaining)
             return trade
 

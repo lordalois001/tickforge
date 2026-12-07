@@ -187,9 +187,9 @@ class TradeListView(QWidget):
         for i, t in enumerate(self._full_trades):
             if self._cutoff is not None and t.exit.time > self._cutoff:
                 continue
-            if f is TradeFilter.PROFITABLE and t.gross_pnl <= 0:
+            if f is TradeFilter.PROFITABLE and t.net_pnl <= 0:
                 continue
-            if f is TradeFilter.LOSSY and t.gross_pnl >= 0:
+            if f is TradeFilter.LOSSY and t.net_pnl >= 0:
                 continue
             out.append((i + 1, t))
         return out
@@ -211,7 +211,7 @@ class TradeListView(QWidget):
             self._set_cell(r, 4, str(trade.qty))
             self._set_cell(r, 5, _format_price(trade.entry.price))
             self._set_cell(r, 6, _format_price(trade.exit.price))
-            pnl = trade.gross_pnl
+            pnl = trade.net_pnl
             pnl_item = QTableWidgetItem(f"{'+' if pnl >= 0 else '-'}${abs(pnl):,.2f}")
             pnl_item.setForeground(QBrush(QColor(colors.bullish if pnl >= 0 else colors.bearish)))
             pnl_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

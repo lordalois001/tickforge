@@ -95,6 +95,9 @@ def compute_cache_key(
     params: dict[str, Any],
     engine_version: str,
     initial_cash: float,
+    slippage: object = None,
+    commission: object = None,
+    close_open_positions_at_end: bool = True,
 ) -> str:
     """Compute the trial cache key (SHA-256 hex).
 
@@ -117,6 +120,10 @@ def compute_cache_key(
         "params": _canon_params(params),
         "engine_version": engine_version,
         "initial_cash": repr(float(initial_cash)),
+        # The cost models are frozen dataclasses, so repr() is stable.
+        "slippage": repr(slippage),
+        "commission": repr(commission),
+        "close_open_positions_at_end": close_open_positions_at_end,
     }
     blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()

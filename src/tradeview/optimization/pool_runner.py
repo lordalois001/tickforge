@@ -360,6 +360,9 @@ class PoolOptimizerRunner:
             params=params,
             engine_version=self._engine_version,
             initial_cash=spec.initial_cash,
+            slippage=spec.slippage,
+            commission=spec.commission,
+            close_open_positions_at_end=spec.close_open_positions_at_end,
         )
         cached = await self._optimizer_repo.find_cached_trial(cache_key)
         if cached is None:
@@ -400,6 +403,9 @@ class PoolOptimizerRunner:
             params=params,
             engine_version=self._engine_version,
             initial_cash=spec.initial_cash,
+            slippage=spec.slippage,
+            commission=spec.commission,
+            close_open_positions_at_end=spec.close_open_positions_at_end,
         )
         trial = Trial(
             trial_number=trial_number,

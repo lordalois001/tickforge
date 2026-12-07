@@ -41,7 +41,7 @@ from tradeview.backtest.types import (
 )
 from tradeview.data.types import Bar
 
-__all__ = ["match_orders"]
+__all__ = ["match_orders", "stop_triggers"]
 
 
 def match_orders(
@@ -59,7 +59,10 @@ def match_orders(
         ref = _reference_price(bar, order)
         if ref is None:
             continue
-        slipped = slippage.apply(ref, order.side, tick_size, bar.volume)
+        # Limit-priced orders never fill worse than their limit.
+        slipped = ref
+        if order.type in (OrderType.MARKET, OrderType.STOP):
+            slipped = slippage.apply(ref, order.side, tick_size, bar.volume)
         # Clamp into the bar's range — slippage must never push fills outside.
         clamped = min(max(slipped, bar.low), bar.high)
         fills.append(
@@ -75,6 +78,13 @@ def match_orders(
             )
         )
     return fills
+
+
+def stop_triggers(bar: Bar, order: Order) -> bool:
+    """True when `bar` triggers a not-yet-triggered stop-limit order."""
+    if order.type is not OrderType.STOP_LIMIT or order.stop_triggered:
+        return False
+    return _stop_fill_price(bar, order.side, order.stop_price) is not None  # type: ignore[arg-type]
 
 
 def _reference_price(bar: Bar, order: Order) -> float | None:

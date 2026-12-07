@@ -31,6 +31,7 @@ __all__ = [
     "avg_loss",
     "avg_win",
     "calmar",
+    "daily_equity",
     "drawdown_stats",
     "equity_returns",
     "max_drawdown",
@@ -51,6 +52,28 @@ def equity_returns(curve: pl.DataFrame) -> pl.Series:
     eq = curve["equity"]
     prev = eq.shift(1)
     return ((eq - prev) / prev).slice(1)
+
+
+def daily_equity(curve: pl.DataFrame, initial_equity: float) -> pl.DataFrame:
+    """Last equity of each UTC day, preceded by the starting equity.
+
+    Snapshot times are bar *close* times, so a snapshot at exactly 00:00
+    belongs to the previous day.
+    """
+    if curve.height == 0:
+        return curve
+    daily = (
+        curve.group_by(
+            (pl.col("time") - pl.duration(microseconds=1)).dt.date().alias("day"),
+            maintain_order=True,
+        )
+        .agg(pl.col("time").last(), pl.col("equity").last())
+        .select("time", "equity")
+    )
+    start = pl.DataFrame(
+        {"time": [curve["time"][0]], "equity": [float(initial_equity)]}, schema=daily.schema
+    )
+    return pl.concat([start, daily])
 
 
 def _stdev_sample(values: Sequence[float]) -> float | None:
@@ -200,14 +223,19 @@ def drawdown_stats(curve: pl.DataFrame) -> DrawdownStats:
 # ─── Calmar ─────────────────────────────────────────────────────────────────
 
 
-def calmar(curve: pl.DataFrame, *, periods_per_year: int = 252) -> float | None:
+def calmar(
+    curve: pl.DataFrame,
+    *,
+    periods_per_year: int = 252,
+    drawdown_curve: pl.DataFrame | None = None,
+) -> float | None:
     """Calmar ratio: annualised return / max drawdown.
 
     Returns None when max drawdown is zero (undefined).
     """
     if curve.height < 2:
         return None
-    dd = max_drawdown(curve)
+    dd = max_drawdown(curve if drawdown_curve is None else drawdown_curve)
     if dd == 0:
         return None
     start_eq = float(curve["equity"][0])
@@ -233,22 +261,22 @@ def profit_factor(trades: Sequence[Trade]) -> float | None:
     winners. None if there are no trades at all."""
     if not trades:
         return None
-    gross_win = sum(t.gross_pnl for t in trades if t.gross_pnl > 0)
-    gross_loss = sum(t.gross_pnl for t in trades if t.gross_pnl < 0)
+    gross_win = sum(t.net_pnl for t in trades if t.net_pnl > 0)
+    gross_loss = sum(t.net_pnl for t in trades if t.net_pnl < 0)
     if gross_loss == 0:
         return float("inf") if gross_win > 0 else 0.0
     return gross_win / abs(gross_loss)
 
 
 def avg_win(trades: Sequence[Trade]) -> float | None:
-    winners = [t.gross_pnl for t in trades if t.gross_pnl > 0]
+    winners = [t.net_pnl for t in trades if t.net_pnl > 0]
     if not winners:
         return None
     return sum(winners) / len(winners)
 
 
 def avg_loss(trades: Sequence[Trade]) -> float | None:
-    losers = [t.gross_pnl for t in trades if t.gross_pnl < 0]
+    losers = [t.net_pnl for t in trades if t.net_pnl < 0]
     if not losers:
         return None
     return sum(losers) / len(losers)

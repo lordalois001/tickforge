@@ -36,11 +36,12 @@ import polars as pl
 from tradeview.backtest.broker import SimulatedBroker
 from tradeview.backtest.commission import CommissionModel, PerContract
 from tradeview.backtest.event_log import EventLog
-from tradeview.backtest.matching import match_orders
+from tradeview.backtest.matching import match_orders, stop_triggers
 from tradeview.backtest.metrics import (
     avg_loss,
     avg_win,
     calmar,
+    daily_equity,
     drawdown_stats,
     max_drawdown,
     profit_factor,
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
 
 __all__ = ["BACKTEST_ENGINE_VERSION", "BacktestEngine", "BacktestResult"]
 
-BACKTEST_ENGINE_VERSION = "1.0.0"
+BACKTEST_ENGINE_VERSION = "1.1.0"
 """Semantic version of the backtest engine's observable behaviour.
 
 Bumped whenever the matching loop, broker rules, slippage/commission
@@ -224,6 +225,9 @@ class BacktestEngine:
             # so its OCO sibling cancellation skips the TP. Order: STOP →
             # STOP_LIMIT → MARKET → LIMIT.
             raw_fills.sort(key=lambda f: _fill_priority(broker, f.order_id))
+            for pending in eligible:
+                if stop_triggers(s1_bar, pending):
+                    broker.mark_stop_triggered(pending.id)
             for raw in raw_fills:
                 order = broker.get_order(raw.order_id)
                 if order is None or order.status is not OrderStatus.PENDING:
@@ -373,7 +377,7 @@ class BacktestEngine:
             {"time": equity_times, "equity": equity_values},
             schema={"time": pl.Datetime("us", "UTC"), "equity": pl.Float64()},
         )
-        metrics = _compute_metrics(equity_curve, broker.trades)
+        metrics = _compute_metrics(equity_curve, broker.trades, initial_cash)
 
         return BacktestResult(
             equity_curve=equity_curve,
@@ -451,12 +455,16 @@ def _fire_on_fill(
 def _compute_metrics(
     equity_curve: pl.DataFrame,
     trades: list[Trade],
+    initial_cash: float,
 ) -> dict[str, float | None]:
     dd = drawdown_stats(equity_curve)
+    # Annualised ratios use daily returns (252 periods per year). Drawdown
+    # stays on the 1s curve so intraday troughs are not hidden.
+    daily = daily_equity(equity_curve, initial_cash)
     return {
-        "sharpe": sharpe(equity_curve),
-        "sortino": sortino(equity_curve),
-        "calmar": calmar(equity_curve),
+        "sharpe": sharpe(daily),
+        "sortino": sortino(daily),
+        "calmar": calmar(daily, drawdown_curve=equity_curve),
         "max_drawdown": max_drawdown(equity_curve),
         "drawdown_duration_seconds": dd.duration_seconds,
         "win_rate": win_rate(trades),

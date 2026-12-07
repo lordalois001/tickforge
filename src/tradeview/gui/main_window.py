@@ -50,8 +50,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tradeview.backtest.commission import PerContract
 from tradeview.backtest.engine import BacktestResult
 from tradeview.backtest.event_log import EventLog, EventType
+from tradeview.backtest.slippage import FixedTickSlippage
 from tradeview.backtest.types import Trade
 from tradeview.config import get_settings
 from tradeview.data.aggregation.bar_builder import BarBuilder
@@ -406,7 +408,7 @@ class MainWindow(QMainWindow):
         `setVisible(True)` calls (e.g. from un-collapsing the bottom
         panel) don't fight the user's drag.
         """
-        super().showEvent(event)  # type: ignore[misc]
+        super().showEvent(event)  # type: ignore[arg-type]
         if not getattr(self, "_initial_splitter_applied", False):
             self._initial_splitter_applied = True
             # Defer one event-loop tick so the splitter has finished
@@ -754,6 +756,8 @@ class MainWindow(QMainWindow):
             primary_timeframe=request.timeframe,
             start=request.start,
             end=request.end,
+            slippage=FixedTickSlippage(request.slippage_ticks),
+            commission=PerContract(request.commission_per_contract),
         )
         runner = BacktestRunner(config, parent=self)
         runner.progressChanged.connect(self.strategy_tester_tab.set_progress)
@@ -1180,6 +1184,7 @@ class MainWindow(QMainWindow):
         bar_repo = BarRepository(db_pool)
         opt_repo = OptimizerRepository(db_pool)
 
+        slippage_ticks, commission_per_contract = self.strategy_tester_tab.costs()
         spec = RunSpec(
             strategy_cls=request.strategy_cls,
             symbol=request.symbol,
@@ -1188,6 +1193,8 @@ class MainWindow(QMainWindow):
             search_space=space,
             objective=build_objective(request.objective_name),
             initial_cash=100_000.0,
+            slippage=FixedTickSlippage(slippage_ticks),
+            commission=PerContract(commission_per_contract),
         )
 
         def on_trial(trial: Trial) -> None:

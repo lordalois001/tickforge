@@ -107,6 +107,13 @@ triggered, the order becomes a Limit and is matched in the same or a later
 bar by the Limit rules. If the stop triggers but the limit can't fill in the
 same bar, the limit remains pending.
 
+## Slippage and cancelled brackets
+
+Slippage applies to market and stop orders only; limit and stop-limit orders
+never fill worse than their limit. When a fill flattens or reverses the
+position, the stop-loss and take-profit orders of the closed position are
+cancelled. Sharpe, Sortino and Calmar are computed from daily returns.
+
 ## Bracket orders (entry + stop-loss + take-profit)
 
 Submitted atomically via `ctx.submit_bracket(...)`. Behaviour:

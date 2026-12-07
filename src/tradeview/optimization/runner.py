@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import dataclasses
 import gc
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -332,6 +333,9 @@ class OptimizerRunner:
             params=params,
             engine_version=self._engine_version,
             initial_cash=spec.initial_cash,
+            slippage=spec.slippage,
+            commission=spec.commission,
+            close_open_positions_at_end=spec.close_open_positions_at_end,
         )
         trial = Trial(
             trial_number=trial_number,
@@ -395,7 +399,11 @@ class OptimizerRunner:
         # Extract only what we keep — metrics dict, final_cash, num_trades.
         # The `BacktestResult` (with its EventLog, equity DataFrame, and
         # IndicatorCache) is dropped on the next iteration.
-        metrics = dict(result.metrics)
+        # inf / nan (e.g. profit factor without losers) must not win or be stored.
+        metrics = {
+            k: None if v is not None and not math.isfinite(v) else v
+            for k, v in result.metrics.items()
+        }
         metrics.setdefault("final_cash", result.final_cash)
         metrics.setdefault("num_trades", float(len(result.trades)))
         objective_value = spec.objective(metrics)

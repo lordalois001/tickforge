@@ -323,11 +323,11 @@ def _entry_marker_payload(trade: Trade) -> dict[str, Any]:
 
 def _exit_marker_payload(trade: Trade) -> dict[str, Any]:
     """Marker dict for the trade's exit fill — coloured by P&L sign."""
-    profitable = trade.gross_pnl >= 0
+    profitable = trade.net_pnl >= 0
     return {
         "time": int(trade.exit.time.timestamp()),
         "position": "aboveBar" if trade.side is OrderSide.BUY else "belowBar",
         "color": colors.bullish if profitable else colors.bearish,
         "shape": "circle",
-        "text": f"Exit @ {trade.exit.price:.2f} ({'+' if profitable else ''}{trade.gross_pnl:.2f})",
+        "text": f"Exit @ {trade.exit.price:.2f} ({'+' if profitable else ''}{trade.net_pnl:.2f})",
     }

@@ -5,17 +5,19 @@ Ein Python-basierter TradingView-Clone mit Backtest-Engine, Live-Trading und 1-S
 ## Features
 
 - 📊 Desktop-GUI (PySide6 + pyqtgraph), Dark Theme mit hellblauen Akzenten
-- 🔌 Multi-Source-Daten: CSV, MetaTrader 5, ProjectX/TopstepX
+- 🔌 Datenquellen: CSV und Dukascopy-Parquet
 - 💾 TimescaleDB für 1s-OHLC + Volumen (Total, Tick-Count, Buy/Sell-Split, VWAP) mit Continuous Aggregates für 1m/5m/15m
-- 🧪 Backtest-Engine mit sekundengenauer Order-Simulation
-- ⏯️ Replay-Modus: jeder Backtest-Trade in Echtzeit nachvollziehbar
+- 🧪 Backtest-Engine mit sekundengenauer Order-Simulation, Slippage und Kommission
+- ⏯️ Replay-Modus: jeder Backtest-Trade nachvollziehbar
 - 🎛️ Parameter-Optimizer (Grid / Random / Bayesian via Optuna), parallelisiert
-- 🛡️ Walk-Forward Analyse & Monte Carlo Simulationen zur Overfit-Erkennung
-- 🔀 Regime Detection (ADX, Volatility, Hurst, Session) & Strategy Switcher
-- ⚙️ **Multi-Strategy Configurations**: per Klick zusammenbauen — "Strategie A bei Trend, Strategie B bei Range" — kein Code nötig, in Backtest/Replay/Live einsetzbar
-- 🧠 ML-Subsystem: HMM, sklearn/XGBoost, PyTorch, Online Learning (river) für Regime/Signal-Modelle
-- 🧩 Plugin-System: Strategien und Detektoren als einzelne Python-Files in `strategies/` und `detectors/` — GUI lädt automatisch
-- 📈 Live-Trading über ProjectX-API
+- 🧩 Plugin-System: Strategien als einzelne Python-Files in `strategies/`, die GUI lädt sie automatisch
+
+## Geplant (noch nicht implementiert)
+
+- Walk-Forward Analyse und Monte Carlo
+- Regime Detection (bisher nur die Basisklasse) und Multi-Strategy Configurations (bisher nur JSON-Vorlagen)
+- ML-Subsystem
+- Live-Trading (ProjectX/TopstepX) und MetaTrader-5-Daten
 
 ## Strategien & Detektoren schreiben
 

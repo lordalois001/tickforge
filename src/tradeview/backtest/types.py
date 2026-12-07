@@ -173,7 +173,7 @@ class Trade:
 
     @property
     def is_winner(self) -> bool:
-        return self.gross_pnl > 0
+        return self.net_pnl > 0
 
     @property
     def duration_seconds(self) -> float:

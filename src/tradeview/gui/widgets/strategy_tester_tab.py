@@ -28,12 +28,14 @@ from PySide6.QtCore import QDateTime, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDateTimeEdit,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -68,6 +70,8 @@ class RunRequest:
     end: datetime
     strategy_cls: type[Strategy]
     params: dict[str, Any]
+    slippage_ticks: int = 0
+    commission_per_contract: float = 0.0
 
 
 # Timeframe options exposed in the tab. S1 isn't a callback timeframe
@@ -85,7 +89,7 @@ class StrategyTesterTab(QWidget):
 
     runRequested = Signal(object)  # noqa: N815 — Qt signal convention
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:  # noqa: PLR0915
         super().__init__(parent)
         self._strategies: dict[str, type[Strategy]] = {}
         self._params_editor: ParameterEditor | None = None
@@ -132,6 +136,15 @@ class StrategyTesterTab(QWidget):
         self._strategy_combo = QComboBox(self)
         self._strategy_combo.currentIndexChanged.connect(self._on_strategy_changed)
         cfg_form.addRow("Strategy:", self._strategy_combo)
+
+        self._slippage_spin = QSpinBox(self)
+        self._slippage_spin.setRange(0, 100)
+        cfg_form.addRow("Slippage (ticks):", self._slippage_spin)
+
+        self._commission_spin = QDoubleSpinBox(self)
+        self._commission_spin.setRange(0.0, 1000.0)
+        self._commission_spin.setDecimals(2)
+        cfg_form.addRow("Commission / contract:", self._commission_spin)
 
         outer.addWidget(config)
 
@@ -222,6 +235,10 @@ class StrategyTesterTab(QWidget):
         self._params_editor = editor
         self._params_layout.addRow(editor)
 
+    def costs(self) -> tuple[int, float]:
+        """Current (slippage ticks, commission per contract) inputs."""
+        return self._slippage_spin.value(), self._commission_spin.value()
+
     def _on_run_clicked(self) -> None:
         symbol = self._symbol_combo.currentText()
         if not symbol:
@@ -254,6 +271,8 @@ class StrategyTesterTab(QWidget):
         self.set_run_state(RunState.RUNNING, "Loading bars…")
         self.runRequested.emit(
             RunRequest(
+                slippage_ticks=self._slippage_spin.value(),
+                commission_per_contract=self._commission_spin.value(),
                 symbol=symbol,
                 timeframe=tf,
                 start=start,
