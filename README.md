@@ -4,13 +4,13 @@ Eine Python-Plattform für Backtests mit 1-Sekunden-genauem Replay und Parameter
 
 ## Features
 
-- 📊 Desktop-GUI (PySide6 + pyqtgraph), Dark Theme mit hellblauen Akzenten
-- 🔌 Datenquellen: CSV und Dukascopy-Parquet
-- 💾 TimescaleDB für 1s-OHLC + Volumen (Total, Tick-Count, Buy/Sell-Split, VWAP) mit Continuous Aggregates für 1m/5m/15m
-- 🧪 Backtest-Engine mit sekundengenauer Order-Simulation, Slippage und Kommission
-- ⏯️ Replay-Modus: jeder Backtest-Trade nachvollziehbar
-- 🎛️ Parameter-Optimizer (Grid / Random / Bayesian via Optuna), parallelisiert
-- 🧩 Plugin-System: Strategien als einzelne Python-Files in `strategies/`, die GUI lädt sie automatisch
+- Desktop-GUI (PySide6 + pyqtgraph), Dark Theme mit hellblauen Akzenten
+- Datenquellen: CSV und Dukascopy-Parquet
+- TimescaleDB für 1s-OHLC + Volumen (Total, Tick-Count, Buy/Sell-Split, VWAP) mit Continuous Aggregates für 1m/5m/15m
+- Backtest-Engine mit sekundengenauer Order-Simulation, Slippage und Kommission
+- Replay-Modus: jeder Backtest-Trade nachvollziehbar
+- Parameter-Optimizer (Grid / Random / Bayesian via Optuna), parallelisiert
+- Plugin-System: Strategien als einzelne Python-Files in `strategies/`, die GUI lädt sie automatisch
 
 ## Geplant (noch nicht implementiert)
 
