@@ -53,6 +53,7 @@ routes correctly.
 from __future__ import annotations
 
 import asyncio
+import multiprocessing
 import os
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
@@ -497,8 +498,11 @@ def _pool(
     (no recycling) — workers are cheap to keep alive and recycling
     forces a re-load of the bars parquet on every Nth trial.
     """
+    # Always spawn: forking a multi-threaded parent (polars, asyncio, Qt)
+    # deadlocks the workers on Linux. macOS and Windows spawn by default.
     pool = ProcessPoolExecutor(
         max_workers=n_workers,
+        mp_context=multiprocessing.get_context("spawn"),
         initializer=init_worker,
         initargs=(bars_path, symbol_info, plugin_dir),
     )

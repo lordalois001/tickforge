@@ -117,6 +117,8 @@ jobs:
     # regression *trends* rather than gating merges. Set
     # `continue-on-error: true` so red here doesn't block the PR.
     continue-on-error: true
+    # A hung worker must not occupy a runner for GitHub's 6 h default.
+    timeout-minutes: 15
     services:
       timescaledb:
         image: timescale/timescaledb:latest-pg16
