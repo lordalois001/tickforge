@@ -22,6 +22,7 @@ from pathlib import Path
 
 import click
 
+from tickforge.data.futures_import import import_futures
 from tickforge.data.ingestion import IngestionPipeline
 from tickforge.data.sources.csv import CSVSource
 from tickforge.data.sources.dukascopy import DukascopyParquetSource
@@ -138,6 +139,23 @@ def ingest_csv(
     """Ingest a tick CSV."""
     source = CSVSource(file_, schema=schema)  # type: ignore[arg-type]
     _run_ingest(source, symbol, since, until, replace, gap_threshold)
+
+
+# ─── futures minute CSVs ─────────────────────────────────────────────────────
+
+
+@ingest.command("futures")
+@click.option(
+    "--dir",
+    "directory",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    required=True,
+    help="Folder with <CONTRACT>_1min.csv files.",
+)
+def ingest_futures(directory: Path) -> None:
+    """Import futures minute CSVs as one continuous series per market."""
+    for symbol, (inserted, skipped) in asyncio.run(import_futures(directory)).items():
+        click.echo(f"{symbol}: {inserted} bars inserted, {skipped} already present.")
 
 
 # ─── shared runner ───────────────────────────────────────────────────────────
