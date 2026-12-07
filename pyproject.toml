@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python backtesting platform with 1-second replay and parameter optimizer"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "Proprietary" }
+license = { text = "MIT" }
 authors = [{ name = "Your Name" }]
 
 dependencies = [

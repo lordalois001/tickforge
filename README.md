@@ -110,4 +110,4 @@ Siehe [`CLAUDE.md`](./CLAUDE.md) für Architektur, Conventions und Workflow-Deta
 
 ## Lizenz
 
-Copyright © 2026. Alle Rechte vorbehalten. Der Code ist öffentlich einsehbar, eine Lizenz zur Nutzung oder Weitergabe wird damit nicht erteilt.
+[MIT](./LICENSE). Die mitgelieferte Datei `lightweight-charts.standalone.production.js` stammt von TradingView und steht unter [Apache 2.0](./src/tickforge/gui/web/LICENSE-lightweight-charts.txt).
