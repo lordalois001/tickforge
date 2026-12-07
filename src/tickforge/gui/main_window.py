@@ -38,7 +38,6 @@ import qasync
 from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
-    QFormLayout,
     QGroupBox,
     QLabel,
     QMainWindow,
@@ -87,7 +86,6 @@ from tickforge.gui.widgets.optimizer_tab import (
     OptimizerTabState,
 )
 from tickforge.gui.widgets.order_book import OrderBookStub
-from tickforge.gui.widgets.parameter_editor import ParameterEditor
 from tickforge.gui.widgets.replay_controls import ReplayControls
 from tickforge.gui.widgets.side_toolbar import SideToolbar
 from tickforge.gui.widgets.strategy_tester_tab import (
@@ -139,6 +137,7 @@ class MainWindow(QMainWindow):
         self._strategies_dir = strategies_dir
         self._discovered_strategies: dict[str, type[Strategy]] = {}
         self._current_symbol: str | None = None
+        self._range_symbol: str | None = None
         self._current_timeframe: Timeframe = Timeframe.M5
 
         # ─── top bar + side toolbar ──────────────────────────────────
@@ -158,6 +157,13 @@ class MainWindow(QMainWindow):
         self.timeframe_switch = self.top_bar.timeframe_switch
         self.strategy_picker = self.top_bar.strategy_picker
         self.refresh_button = self.top_bar.refresh_button
+        # Strategy lives in the Backtest panel; the other two are placeholders.
+        for unused in (
+            self.top_bar.strategy_picker,
+            self.top_bar.indicators_button,
+            self.top_bar.tester_button,
+        ):
+            unused.setVisible(False)
 
         # ─── central layout ──────────────────────────────────────────
         central = QWidget(self)
@@ -211,7 +217,7 @@ class MainWindow(QMainWindow):
         # minimumSizeHint into the sidebar splitter, clamping the
         # whole sidebar to the editor's natural width / height. The
         # scroll area absorbs that hint so the splitter stays free.
-        self._params_box = QGroupBox("Parameters")
+        self._params_box = QGroupBox("Backtest")
         self._params_box.setMinimumWidth(280)
         _params_outer = QVBoxLayout(self._params_box)
         _params_outer.setContentsMargins(0, 0, 0, 0)
@@ -221,17 +227,16 @@ class MainWindow(QMainWindow):
         _params_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         _params_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         _params_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        _params_inner = QWidget()
-        self._params_layout = QFormLayout(_params_inner)
-        _params_scroll.setWidget(_params_inner)
+        self.strategy_tester_tab = StrategyTesterTab()
+        _params_scroll.setWidget(self.strategy_tester_tab)
         _params_outer.addWidget(_params_scroll)
-        self._params_editor: ParameterEditor | None = None
 
         sidebar_splitter = QSplitter(Qt.Orientation.Horizontal)
         sidebar_splitter.addWidget(self._splitter)
         sidebar_splitter.addWidget(self._params_box)
         sidebar_splitter.setStretchFactor(0, 5)
         sidebar_splitter.setStretchFactor(1, 1)
+        sidebar_splitter.setSizes([1080, 320])
 
         # Bottom tabs sit under the chart-stack via an outer vertical
         # splitter. 70/30 default — gives the chart the room it needs
@@ -262,7 +267,6 @@ class MainWindow(QMainWindow):
         self._outer_splitter = outer_splitter
 
         # ─── Strategy Tester tab + Output tab content ────────────────
-        self.strategy_tester_tab = StrategyTesterTab()
         self.optimizer_tab = OptimizerTab()
         self.metrics_view = MetricsView()
         self.trade_list_view = TradeListView()
@@ -355,6 +359,7 @@ class MainWindow(QMainWindow):
 
         # Replay wiring: ReplayController → all dependent widgets.
         self.replay_controller.tickChanged.connect(self._on_replay_tick)
+        self.bottom_tabs.tabChanged.connect(self._on_bottom_tab_changed)
         self.strategy_tester_tab.runRequested.connect(self._on_run_requested)
 
         # Optimizer-tab wiring. Three signals: run / stop / replay.
@@ -436,7 +441,7 @@ class MainWindow(QMainWindow):
         if len(sizes) < 2:
             return
         total = sum(sizes) or 1000
-        has_saved = self._settings().value("MainWindow/outer_splitter") is not None
+        has_saved = self._settings().value("ui2/outer_splitter") is not None
         chart_ratio = sizes[0] / total if total else 0.0
         needs_default = not has_saved
         needs_recovery = has_saved and chart_ratio < 0.3
@@ -444,6 +449,8 @@ class MainWindow(QMainWindow):
             self._outer_splitter.setSizes([int(total * 0.7), int(total * 0.3)])
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt API
+        # Don't persist the taller optimizer split as the normal layout.
+        self._show_bottom_tab("Results")
         self._save_geometry()
         super().closeEvent(event)
 
@@ -465,9 +472,13 @@ class MainWindow(QMainWindow):
             self.symbol_selector.set_symbols([])
             return
         self._db_label.setText(f"DB: ok ({len(symbols)} symbols)")
-        self.symbol_selector.set_symbols(symbols)
+        # The panels need the list before the selector announces a symbol.
         self.strategy_tester_tab.set_symbols(symbols)
         self.optimizer_tab.set_symbols(symbols)
+        self.symbol_selector.set_symbols(symbols)
+        preferred = str(self._settings().value("ui2/symbol", "NQ_100"))
+        if preferred in symbols:
+            self.symbol_selector.setCurrentText(preferred)
         # set_symbols already emits symbolChanged for the first entry,
         # which schedules the bar reload via _on_symbol_changed.
 
@@ -481,6 +492,15 @@ class MainWindow(QMainWindow):
         try:
             async with BarRepository.from_settings() as repo:
                 latest = await repo.latest_bar(symbol, tf)
+                stored = await repo.data_range(symbol)
+                first, last = stored if stored is not None else (None, None)
+                # A newer selection may have arrived while we were waiting.
+                if symbol != self._current_symbol:
+                    return
+                if symbol != self._range_symbol:
+                    self._range_symbol = symbol
+                    self.strategy_tester_tab.set_data_range(first, last)
+                    self.optimizer_tab.set_data_range(first, last)
                 if latest is None:
                     self._show_no_data(symbol, tf)
                     return
@@ -500,7 +520,8 @@ class MainWindow(QMainWindow):
             return
         self.chart_view.set_data(df, symbol=symbol, timeframe=tf)
         self._range_label.setText(
-            f"Range: {df['time'].min()!s}  →  {df['time'].max()!s}   ({df.height:,} bars)"
+            f"{symbol} {tf.value}:  {str(df['time'].min())[:10]} to "
+            f"{str(df['time'].max())[:10]}  ({df.height:,} bars)"
         )
 
     async def _fetch_bars_for_chart(
@@ -524,27 +545,17 @@ class MainWindow(QMainWindow):
 
     def _on_symbol_changed(self, symbol: str) -> None:
         self._current_symbol = symbol
+        self.strategy_tester_tab.set_symbol(symbol)
+        self.optimizer_tab.set_symbol(symbol)
         self._schedule_reload()
 
     def _on_timeframe_changed(self, tf: Timeframe) -> None:
         self._current_timeframe = tf
+        self.strategy_tester_tab.set_timeframe(tf)
         self._schedule_reload()
 
     def _on_strategy_changed(self, name: str) -> None:
-        cls = self._discovered_strategies.get(name)
-        if cls is None:
-            return
-        # Tear down any prior editor.
-        if self._params_editor is not None:
-            self._params_editor.deleteLater()
-            self._params_editor = None
-        # Reset the layout — recreate. (deleteLater alone doesn't drop
-        # the layout entry until the event loop returns.)
-        while self._params_layout.rowCount():
-            self._params_layout.removeRow(0)
-        editor = ParameterEditor(cls)
-        self._params_editor = editor
-        self._params_layout.addRow(editor)
+        self.strategy_tester_tab.select_strategy(name)
 
     def _schedule_reload(self, *_unused: object) -> None:
         # qasync.asyncSlot is called as a regular method here; it
@@ -637,11 +648,22 @@ class MainWindow(QMainWindow):
         )
 
     def _focus_strategy_tester(self) -> None:
-        """Snap the bottom tab strip to Strategy-Tester."""
+        """Put the keyboard focus on the Backtest panel."""
+        self.strategy_tester_tab.setFocus()
+
+    def _show_bottom_tab(self, name: str) -> None:
         for i in range(self.bottom_tabs.count()):
-            if self.bottom_tabs.tabText(i) == "Strategy Tester":
+            if self.bottom_tabs.tabText(i) == name:
                 self.bottom_tabs.setCurrentIndex(i)
                 return
+
+    def _on_bottom_tab_changed(self, name: str) -> None:
+        """The optimizer needs more height than the results table."""
+        total = sum(self._outer_splitter.sizes())
+        if total <= 0 or self._bottom_tabs_collapsed:
+            return
+        share = 0.65 if name == "Optimizer" else 0.35
+        self._outer_splitter.setSizes([total - int(total * share), int(total * share)])
 
     # ─── Phase 5: backtest + replay ──────────────────────────────────
 
@@ -659,9 +681,8 @@ class MainWindow(QMainWindow):
         """
         slots = self.bottom_tabs.tab_widgets
         for name, content in (
-            ("Strategy Tester", self.strategy_tester_tab),
+            ("Results", self._build_output_tab()),
             ("Optimizer", self.optimizer_tab),
-            ("Output", self._build_output_tab()),
         ):
             placeholder = slots.get(name)
             if placeholder is None:
@@ -769,6 +790,7 @@ class MainWindow(QMainWindow):
         runner.start()
 
     def _on_run_finished(self, result: BacktestResult) -> None:
+        self._show_bottom_tab("Results")
         # Reveal the replay surface. Splitter sizes don't auto-resize
         # when a hidden child becomes visible, so we re-apply explicit
         # sizes to give equity + (optionally) oscillator room. The
@@ -801,10 +823,11 @@ class MainWindow(QMainWindow):
                 series_by_id={s.handle_id: s.values for s in bundle.sub},
             )
             self.oscillator_pane.setVisible(True)
-            self._splitter.setSizes([520, 130, 220, 130])
+            # Chart keeps most of the height.
+            self._splitter.setSizes([700, 150, 110])
         else:
             self.oscillator_pane.setVisible(False)
-            self._splitter.setSizes([580, 140, 280, 0])
+            self._splitter.setSizes([780, 180, 0])
 
         # Bind to the replay controller FIRST. The controller's `load()`
         # fires an initial `tickChanged(0)` which routes to
@@ -1110,19 +1133,19 @@ class MainWindow(QMainWindow):
 
     def _restore_geometry(self) -> None:
         s = self._settings()
-        geom = s.value("MainWindow/geometry")
+        geom = s.value("ui2/geometry")
         if geom is not None:
             self.restoreGeometry(geom)
-        state = s.value("MainWindow/state")
+        state = s.value("ui2/state")
         if state is not None:
             self.restoreState(state)
-        splitter_state = s.value("MainWindow/splitter")
+        splitter_state = s.value("ui2/splitter")
         if splitter_state is not None:
             self._splitter.restoreState(splitter_state)
-        sidebar_state = s.value("MainWindow/sidebar_splitter")
+        sidebar_state = s.value("ui2/sidebar_splitter")
         if sidebar_state is not None:
             self._sidebar_splitter.restoreState(sidebar_state)
-        outer_state = s.value("MainWindow/outer_splitter")
+        outer_state = s.value("ui2/outer_splitter")
         if outer_state is not None:
             self._outer_splitter.restoreState(outer_state)
             # Defensive override happens in `showEvent`, not here: pre-
@@ -1130,11 +1153,11 @@ class MainWindow(QMainWindow):
             # `setSizes` we attempt now gets clamped by child minimums
             # and the override produces a useless result.
         # Restore the panel-collapse flags last so we don't fight the
-        # restored splitter state. False is the default when the key
-        # is missing — QSettings.value returns string "true"/"false"
+        # restored splitter state. The icon rail only holds placeholders
+        # and is hidden unless the user opened it — QSettings.value returns string "true"/"false"
         # on Linux but a real bool on macOS, so coerce explicitly.
-        bottom_collapsed = _qsetting_bool(s.value("MainWindow/bottomTabsCollapsed"))
-        side_collapsed = _qsetting_bool(s.value("MainWindow/sideToolbarCollapsed"))
+        bottom_collapsed = _qsetting_bool(s.value("ui2/bottomTabsCollapsed"))
+        side_collapsed = _qsetting_bool(s.value("ui2/sideToolbarCollapsed", True))
         if bottom_collapsed:
             self._apply_bottom_tabs_collapsed(True)
         self.top_bar.set_bottom_tabs_collapsed(bottom_collapsed)
@@ -1144,13 +1167,15 @@ class MainWindow(QMainWindow):
 
     def _save_geometry(self) -> None:
         s = self._settings()
-        s.setValue("MainWindow/geometry", self.saveGeometry())
-        s.setValue("MainWindow/state", self.saveState())
-        s.setValue("MainWindow/splitter", self._splitter.saveState())
-        s.setValue("MainWindow/sidebar_splitter", self._sidebar_splitter.saveState())
-        s.setValue("MainWindow/outer_splitter", self._outer_splitter.saveState())
-        s.setValue("MainWindow/bottomTabsCollapsed", self._bottom_tabs_collapsed)
-        s.setValue("MainWindow/sideToolbarCollapsed", self._side_toolbar_collapsed)
+        s.setValue("ui2/geometry", self.saveGeometry())
+        s.setValue("ui2/state", self.saveState())
+        s.setValue("ui2/splitter", self._splitter.saveState())
+        s.setValue("ui2/sidebar_splitter", self._sidebar_splitter.saveState())
+        s.setValue("ui2/outer_splitter", self._outer_splitter.saveState())
+        s.setValue("ui2/bottomTabsCollapsed", self._bottom_tabs_collapsed)
+        s.setValue("ui2/sideToolbarCollapsed", self._side_toolbar_collapsed)
+        if self._current_symbol is not None:
+            s.setValue("ui2/symbol", self._current_symbol)
 
     # ─── Panel-collapse toggles (BUG C) ─────────────────────────────
 

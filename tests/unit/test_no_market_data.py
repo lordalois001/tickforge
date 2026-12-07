@@ -10,11 +10,36 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DATA_SUFFIXES = frozenset(
-    ".csv .tsv .parquet .feather .arrow .h5 .hdf5 .bi5 .dbn .zst .zip .gz .7z "
-    ".db .duckdb .sqlite .sqlite3 .dump .pkl .npy .npz .xlsx .jsonl".split()
+    {
+        ".csv",
+        ".tsv",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".h5",
+        ".hdf5",
+        ".bi5",
+        ".dbn",
+        ".zst",
+        ".zip",
+        ".gz",
+        ".7z",
+        ".db",
+        ".duckdb",
+        ".sqlite",
+        ".sqlite3",
+        ".dump",
+        ".pkl",
+        ".npy",
+        ".npz",
+        ".xlsx",
+        ".jsonl",
+    }
 )
 # Lock files are large by nature; the chart library is vendored code.
-_LARGE_OK = frozenset({"uv.lock", "src/tickforge/gui/web/lightweight-charts.standalone.production.js"})
+_LARGE_OK = frozenset(
+    {"uv.lock", "src/tickforge/gui/web/lightweight-charts.standalone.production.js"}
+)
 _MAX_BYTES = 300_000
 
 

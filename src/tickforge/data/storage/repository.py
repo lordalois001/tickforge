@@ -181,6 +181,18 @@ class BarRepository:
         rows = await self._fetch_bars(symbol_id, timeframe, start, end)
         return _rows_to_bar_df(rows, symbol=symbol, timeframe=timeframe)
 
+    async def data_range(self, symbol: str) -> tuple[datetime, datetime] | None:
+        """First and last stored 1s bar of `symbol`, or None without data."""
+        symbol_id = await self.resolve_symbol_id(symbol)
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT min(time) AS first, max(time) AS last FROM bars_1s WHERE symbol_id = $1",
+                symbol_id,
+            )
+        if row is None or row["first"] is None:
+            return None
+        return row["first"], row["last"]
+
     async def latest_bar(self, symbol: str, timeframe: Timeframe) -> Bar | None:
         """Most-recent bar, or None if the symbol has no bars in that timeframe.
 

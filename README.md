@@ -5,7 +5,8 @@ Eine Python-Plattform für Backtests mit 1-Sekunden-genauem Replay und Parameter
 ## Features
 
 - Desktop-GUI (PySide6 + pyqtgraph), Dark Theme mit hellblauen Akzenten
-- Datenquellen: CSV und Dukascopy-Parquet
+- Datenquellen: CSV, Dukascopy-Parquet und Futures-Minuten-CSVs (`tickforge ingest futures --dir <ordner>`)
+- Keine Marktdaten im Repository: Daten liegen nur in deiner lokalen Datenbank
 - TimescaleDB für 1s-OHLC + Volumen (Total, Tick-Count, Buy/Sell-Split, VWAP) mit Continuous Aggregates für 1m/5m/15m
 - Backtest-Engine mit sekundengenauer Order-Simulation, Slippage und Kommission
 - Replay-Modus: jeder Backtest-Trade nachvollziehbar

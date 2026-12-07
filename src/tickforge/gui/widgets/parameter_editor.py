@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tickforge.gui.widgets.forms import left_aligned
 from tickforge.optimization.params import CategoricalParam, FloatParam, IntParam
 
 if TYPE_CHECKING:
@@ -68,12 +69,13 @@ class ParameterEditor(QWidget):
         super().__init__(parent)
         self._strategy_cls = strategy_cls
         self.widgets: dict[str, QWidget] = {}
-        self._layout = QFormLayout(self)
+        self._layout = left_aligned(QFormLayout(self))
         # Tight vertical rhythm; spacing/margins picked up via theme QSS.
         for name, descriptor in strategy_cls.parameters().items():
             widget = self._build_widget(name, descriptor)
             self.widgets[name] = widget
-            self._layout.addRow(name, widget)
+            widget.setToolTip(name)
+            self._layout.addRow(name.replace("_", " ").capitalize(), widget)
         self.setLayout(self._layout)
 
     # ─── public API ──────────────────────────────────────────────────

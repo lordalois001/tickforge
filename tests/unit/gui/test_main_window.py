@@ -213,13 +213,13 @@ def _wipe_main_window_settings() -> None:
 
     s = QSettings("TickForge", "TickForge")
     for key in (
-        "MainWindow/geometry",
-        "MainWindow/state",
-        "MainWindow/splitter",
-        "MainWindow/sidebar_splitter",
-        "MainWindow/outer_splitter",
-        "MainWindow/bottomTabsCollapsed",
-        "MainWindow/sideToolbarCollapsed",
+        "ui2/geometry",
+        "ui2/state",
+        "ui2/splitter",
+        "ui2/sidebar_splitter",
+        "ui2/outer_splitter",
+        "ui2/bottomTabsCollapsed",
+        "ui2/sideToolbarCollapsed",
     ):
         s.remove(key)
     s.sync()
@@ -259,13 +259,14 @@ def test_toggle_side_toolbar_hides_and_restores(qapp: QApplication) -> None:
     win.show()
     qapp.processEvents()
     try:
-        assert win.side_toolbar.isVisible()
-        win.top_bar.side_toolbar_toggle.toggle()
-        qapp.processEvents()
+        # Hidden by default: the rail only holds placeholders.
         assert not win.side_toolbar.isVisible()
         win.top_bar.side_toolbar_toggle.toggle()
         qapp.processEvents()
         assert win.side_toolbar.isVisible()
+        win.top_bar.side_toolbar_toggle.toggle()
+        qapp.processEvents()
+        assert not win.side_toolbar.isVisible()
     finally:
         win.close()
 
@@ -278,20 +279,20 @@ def test_collapse_state_persists_via_qsettings(qapp: QApplication) -> None:
         win = MainWindow()
         win.show()
         qapp.processEvents()
-        # Collapse both panels, save geometry, close.
+        # Collapse the bottom panel, open the icon rail, save, close.
         win.top_bar.bottom_tabs_toggle.toggle()
         win.top_bar.side_toolbar_toggle.toggle()
         qapp.processEvents()
         win._save_geometry()  # type: ignore[attr-defined]
         win.close()
 
-        # Re-open: collapsed state should be restored.
+        # Re-open: both choices should be restored.
         win2 = MainWindow()
         win2.show()
         qapp.processEvents()
         try:
             assert not win2.bottom_tabs.isVisible()
-            assert not win2.side_toolbar.isVisible()
+            assert win2.side_toolbar.isVisible()
         finally:
             win2.close()
     finally:
@@ -317,7 +318,7 @@ def test_restore_geometry_overrides_tiny_chart_stack(qapp: QApplication, tmp_pat
     blob_splitter.addWidget(QWidget())
     blob_splitter.addWidget(QWidget())
     blob_splitter.setSizes([50, 850])
-    s.setValue("MainWindow/outer_splitter", blob_splitter.saveState())
+    s.setValue("ui2/outer_splitter", blob_splitter.saveState())
     s.sync()
 
     try:
@@ -331,5 +332,5 @@ def test_restore_geometry_overrides_tiny_chart_stack(qapp: QApplication, tmp_pat
         assert sizes[0] >= 300, f"chart-stack crushed to {sizes[0]}px after restore"
         win.close()
     finally:
-        s.remove("MainWindow/outer_splitter")
+        s.remove("ui2/outer_splitter")
         s.sync()

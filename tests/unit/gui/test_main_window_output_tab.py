@@ -202,7 +202,7 @@ def test_output_widgets_are_descendants_of_the_output_tab(qapp: QApplication) ->
     layout refactors (the kind of error PR #32 / #34 narrowly avoided)."""
     win = MainWindow()
     try:
-        output_slot = win.bottom_tabs.tab_widgets["Output"]
+        output_slot = win.bottom_tabs.tab_widgets["Results"]
         descendants = output_slot.findChildren(QWidget)
         assert win.metrics_view in descendants, (
             "MetricsView is not a child of the Output tab body — _mount_phase5_tabs wiring broke"

@@ -71,6 +71,15 @@ def build_stylesheet() -> str:
         background-color: {c.accent_bright};
     }}
 
+    QPushButton[primary="true"]:disabled {{
+        background-color: {c.accent_muted};
+        color: {c.text_secondary};
+    }}
+    QPushButton[preset="true"] {{
+        padding: {s.xs}px {s.sm}px;
+        border-radius: {r.md}px;
+    }}
+
     QPushButton[ghost="true"] {{
         background-color: transparent;
         border: none;
@@ -88,7 +97,7 @@ def build_stylesheet() -> str:
     }}
 
     /* ─── Inputs ────────────────────────────────────────────────── */
-    QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
+    QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit, QDateTimeEdit {{
         background-color: {c.bg_primary};
         color: {c.text_primary};
         border: 1px solid {c.border_subtle};

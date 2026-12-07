@@ -203,11 +203,11 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
     # in the headless validation script.
     s = QSettings("TickForge", "TickForge")
     for key in (
-        "MainWindow/geometry",
-        "MainWindow/state",
-        "MainWindow/splitter",
-        "MainWindow/sidebar_splitter",
-        "MainWindow/outer_splitter",
+        "ui2/geometry",
+        "ui2/state",
+        "ui2/splitter",
+        "ui2/sidebar_splitter",
+        "ui2/outer_splitter",
     ):
         s.remove(key)
     s.sync()
