@@ -52,7 +52,7 @@ Die GUI lädt automatisch alle gefundenen Klassen in Dropdown-Menüs.
 
 ```bash
 # Repo klonen
-git clone git@github.com:USER/tickforge.git
+git clone https://github.com/lordalois001/tickforge.git
 cd tickforge
 
 # Python-Env + Dependencies
@@ -110,4 +110,4 @@ Siehe [`CLAUDE.md`](./CLAUDE.md) für Architektur, Conventions und Workflow-Deta
 
 ## Lizenz
 
-Privat — nicht zur Weitergabe.
+Copyright © 2026. Alle Rechte vorbehalten. Der Code ist öffentlich einsehbar, eine Lizenz zur Nutzung oder Weitergabe wird damit nicht erteilt.

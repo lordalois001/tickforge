@@ -184,3 +184,25 @@ def test_cache_key_depends_on_costs() -> None:
     assert key() != key(slippage=FixedTickSlippage(1))
     assert key() != key(commission=PerContract(1.0))
     assert key() != key(close_open_positions_at_end=False)
+
+
+def test_partial_close_shrinks_stop_and_target() -> None:
+    broker = _broker()
+    entry = _bracket(broker, OrderSide.BUY, 3)
+    broker.apply_fill(_fill(entry, OrderSide.BUY, 3, 100.0))
+
+    broker.apply_fill(_fill(-1, OrderSide.SELL, 1, 101.0))
+
+    assert [o.qty for o in broker.pending_orders] == [2, 2]
+
+
+def test_partial_close_trims_the_oldest_bracket_first() -> None:
+    broker = _broker()
+    old = _bracket(broker, OrderSide.BUY, 1)
+    broker.apply_fill(_fill(old, OrderSide.BUY, 1, 100.0))
+    new = _bracket(broker, OrderSide.BUY, 1)
+    broker.apply_fill(_fill(new, OrderSide.BUY, 1, 100.0))
+
+    broker.apply_fill(_fill(-1, OrderSide.SELL, 1, 101.0))
+
+    assert {(o.parent_id, o.qty) for o in broker.pending_orders} == {(new, 1)}

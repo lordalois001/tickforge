@@ -358,24 +358,37 @@ class SimulatedBroker:
 
         previous_qty = self._position.qty
         trade = self._update_position(fill)
-        self._cancel_orphaned_brackets(previous_qty, fill.order_id)
+        self._resize_brackets(previous_qty)
         return trade
 
-    def _cancel_orphaned_brackets(self, previous_qty: int, filled_order_id: int) -> None:
-        """Cancel SL/TP orders whose position no longer exists.
+    def _resize_brackets(self, previous_qty: int) -> None:
+        """Keep live SL/TP orders no larger than the position they protect.
 
-        Applies when a fill flattens or reverses the position. On a reversal
-        the children of the reversing order itself protect the new position
-        and stay live.
+        Runs when a fill reduces, flattens or reverses the position. Orders
+        on the wrong side are cancelled. The remaining size goes to the
+        newest bracket first, so the oldest one is trimmed first.
         """
         new_qty = self._position.qty
-        if previous_qty == 0 or previous_qty * new_qty > 0:
+        grew = previous_qty * new_qty > 0 and abs(new_qty) >= abs(previous_qty)
+        if previous_qty == 0 or grew:
             return
-        for oid in list(self._pending_ids):
+        brackets: dict[int, list[int]] = {}
+        for oid in self._pending_ids:
             parent_id = self._orders[oid].parent_id
-            if parent_id is None or (new_qty != 0 and parent_id == filled_order_id):
-                continue
-            self._mark_cancelled(oid)
+            if parent_id is not None:
+                brackets.setdefault(parent_id, []).append(oid)
+        unprotected = abs(new_qty)
+        for parent_id in sorted(brackets, reverse=True):
+            size = 0
+            for oid in brackets[parent_id]:
+                order = self._orders[oid]
+                qty = min(order.qty, unprotected)
+                if qty == 0 or order.side.sign * new_qty > 0:
+                    self._mark_cancelled(oid)
+                    continue
+                self._orders[oid] = replace(order, qty=qty)
+                size = max(size, qty)
+            unprotected -= size
 
     def equity(self, *, mark_price: float) -> float:
         """`cash + unrealized(mark_price)`. Never add Σ(realized) on top —

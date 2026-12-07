@@ -63,7 +63,7 @@ if TYPE_CHECKING:
 
 __all__ = ["BACKTEST_ENGINE_VERSION", "BacktestEngine", "BacktestResult"]
 
-BACKTEST_ENGINE_VERSION = "1.1.0"
+BACKTEST_ENGINE_VERSION = "1.2.0"
 """Semantic version of the backtest engine's observable behaviour.
 
 Bumped whenever the matching loop, broker rules, slippage/commission
