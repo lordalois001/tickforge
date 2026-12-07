@@ -9,10 +9,10 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from PySide6.QtCore import QEventLoop, QTimer
 
-from tradeview.backtest.types import Fill, OrderSide, Trade
-from tradeview.data.types import Bar, Timeframe
-from tradeview.gui.replay.controller import ReplaySpeed
-from tradeview.gui.replay.trade_replay_controller import (
+from tickforge.backtest.types import Fill, OrderSide, Trade
+from tickforge.data.types import Bar, Timeframe
+from tickforge.gui.replay.controller import ReplaySpeed
+from tickforge.gui.replay.trade_replay_controller import (
     TradeReplayConfig,
     TradeReplayController,
 )

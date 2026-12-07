@@ -96,45 +96,45 @@ Vorteile:
 
 ## Modul-Übersicht
 
-### `tradeview.data`
+### `tickforge.data`
 
 - `sources/` — `DataSource`-Protocol, `CSVSource`, `MT5Source`, `ProjectXSource`
 - `storage/` — DB-Layer, `BarRepository`, Migrations
 - `aggregation/` — `TickAggregator` (Ticks→1s), `BarBuilder` (1s→Nm, live)
 
-### `tradeview.backtest`
+### `tickforge.backtest`
 
 - `engine.py` — Haupt-Event-Loop
 - `matching.py` — Order-Matching gegen Bars
 - `event_log.py` — Event-Serialisierung
 - `metrics.py` — Sharpe, MaxDD, etc.
 
-### `tradeview.strategy`
+### `tickforge.strategy`
 
 - `base.py` — `Strategy` Base-Class
 - `context.py` — `StrategyContext` Protocol, Impls
 - `regime.py` — `RegimeDetector` Base, Built-in Detectors
 - `switcher.py` — `StrategySwitcher` Meta-Strategy
 
-### `tradeview.indicators`
+### `tickforge.indicators`
 
 - `base.py` — `Indicator` Base
 - `moving_averages.py`, `oscillators.py`, etc.
 
-### `tradeview.gui`
+### `tickforge.gui`
 
 - `main.py` — App-Entry
 - `windows/` — Hauptfenster
 - `panes/` — Chart, OrderPanel, Replay, Positions
 - `models/` — Qt-Models für Tabellen
 
-### `tradeview.broker`
+### `tickforge.broker`
 
 - `base.py` — `Broker` Protocol
 - `simulated.py` — Backtest-Broker
 - `projectx.py` — Live ProjectX-Broker
 
-### `tradeview.optimization`
+### `tickforge.optimization`
 
 - `params.py` — `IntParam`, `FloatParam`, `CategoricalParam` für Strategy-Parameter-Deklaration
 - `optimizer.py` — `Optimizer` Base, `GridSearch`, `RandomSearch`, `BayesianOptimizer` (Optuna-basiert)
@@ -142,14 +142,14 @@ Vorteile:
 - `storage.py` — Optimizer-Run-Persistierung in DB
 - `objectives.py` — Zielfunktionen (Sharpe, Calmar, Custom-Multi-Objective)
 
-### `tradeview.analysis`
+### `tickforge.analysis`
 
 - `walk_forward.py` — Walk-Forward Analyse (Anchored & Rolling)
 - `monte_carlo.py` — Trade-Shuffle, Bootstrap, Noise-Injection, Synthetic-Paths
 - `overfitting.py` — Aggregierte Metriken (z.B. WFE — Walk-Forward Efficiency)
 - `reports.py` — Report-Generation für Analyse-Ergebnisse
 
-### `tradeview.ml`
+### `tickforge.ml`
 
 - `models/` — Model-Interface + Implementierungen (sklearn, hmm, torch, river)
 - `features/` — FeaturePipeline-Base und Built-ins

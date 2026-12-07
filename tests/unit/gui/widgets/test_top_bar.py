@@ -13,9 +13,9 @@ from typing import Any
 
 from PySide6.QtWidgets import QApplication
 
-from tradeview.data.types import Timeframe
-from tradeview.discovery.registry import Registry
-from tradeview.gui.widgets.top_bar import TopBar
+from tickforge.data.types import Timeframe
+from tickforge.discovery.registry import Registry
+from tickforge.gui.widgets.top_bar import TopBar
 
 
 def test_passthroughs_carry_signals(qapp: QApplication) -> None:
@@ -55,7 +55,7 @@ def test_set_discovery_result_routes_through_picker(qapp: QApplication, tmp_path
     (sdir / "demo.py").write_text(
         dedent(
             """
-            from tradeview.strategy.base import Strategy
+            from tickforge.strategy.base import Strategy
             class DemoStrategy(Strategy):
                 version = "0.1.0"
                 name = "Demo Strategy"

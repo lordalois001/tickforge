@@ -34,15 +34,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEventLoop, QSettings, QSize, QTimer
 from PySide6.QtWidgets import QApplication
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.aggregation.bar_builder import BarBuilder
-from tradeview.data.aggregation.tick_aggregator import TickAggregator
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.gui.app import bootstrap
-from tradeview.gui.main_window import MainWindow
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.aggregation.bar_builder import BarBuilder
+from tickforge.data.aggregation.tick_aggregator import TickAggregator
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.gui.app import bootstrap
+from tickforge.gui.main_window import MainWindow
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 SYMBOL = "DEMO"
 PRIMARY_TF = Timeframe.M1
@@ -66,7 +66,7 @@ class _DemoStrategy(Strategy):
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
         # First M1 close: open a long bracket.
         if self._parent_id is None:
-            from tradeview.backtest.types import OrderSide  # noqa: PLC0415
+            from tickforge.backtest.types import OrderSide  # noqa: PLC0415
 
             self._parent_id = ctx.submit_bracket(
                 OrderSide.BUY,
@@ -201,7 +201,7 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
     # pane) can't crush the validation screenshots. The user's real
     # window settings live in this same store, so we only do this here
     # in the headless validation script.
-    s = QSettings("TradeView", "TradeView")
+    s = QSettings("TickForge", "TickForge")
     for key in (
         "MainWindow/geometry",
         "MainWindow/state",
@@ -250,7 +250,7 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
         elif args.mode == "real":
             print("  FAIL: --mode real requested but no symbol has enough 1s bars in DB.")
             print("  Ingest data first, e.g.:")
-            print("    uv run tradeview ingest dukascopy --symbol NQ_100 --years 1")
+            print("    uv run tickforge ingest dukascopy --symbol NQ_100 --years 1")
             return 1
 
     if not used_real:
@@ -315,7 +315,7 @@ def main() -> int:  # noqa: PLR0912, PLR0915 — validation script, intentionall
     # by the symbol-selector path, not by the Strategy-Tester run.)
     import polars as pl  # noqa: PLC0415
 
-    from tradeview.data.types import BAR_SCHEMA  # noqa: PLC0415
+    from tickforge.data.types import BAR_SCHEMA  # noqa: PLC0415
 
     primary_df = pl.DataFrame(
         [

@@ -11,8 +11,8 @@ import pyqtgraph as pg
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui.widgets.optimizer_heatmap import OptimizerHeatmapPane
-from tradeview.optimization.trial import Trial
+from tickforge.gui.widgets.optimizer_heatmap import OptimizerHeatmapPane
+from tickforge.optimization.trial import Trial
 
 
 def _trial(num: int, x: int, y: int, value: float | None) -> Trial:

@@ -38,12 +38,12 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Bar, Timeframe
-from tradeview.indicators.base import Indicator
-from tradeview.indicators.moving_averages import EMA, SMA, WMA
-from tradeview.indicators.oscillators import MACD, RSI
-from tradeview.indicators.volatility import ATR, BollingerBands
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Bar, Timeframe
+from tickforge.indicators.base import Indicator
+from tickforge.indicators.moving_averages import EMA, SMA, WMA
+from tickforge.indicators.oscillators import MACD, RSI
+from tickforge.indicators.volatility import ATR, BollingerBands
 
 SYMBOL = "NQ_100"
 START = datetime(2024, 2, 1, tzinfo=UTC)

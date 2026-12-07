@@ -28,9 +28,9 @@ from typing import Any
 
 import polars as pl
 
-from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
-from tradeview.indicators.moving_averages import SMA
-from tradeview.indicators.oscillators import RSI
+from tickforge.data.types import BAR_SCHEMA, Bar, Timeframe
+from tickforge.indicators.moving_averages import SMA
+from tickforge.indicators.oscillators import RSI
 
 N = 100_000
 SMA_BUDGET_MS = 100.0

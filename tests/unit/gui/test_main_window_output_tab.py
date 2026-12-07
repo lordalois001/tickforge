@@ -36,11 +36,11 @@ from datetime import UTC, datetime, timedelta
 import polars as pl
 from PySide6.QtWidgets import QApplication, QWidget
 
-from tradeview.backtest.engine import BacktestResult
-from tradeview.backtest.event_log import EventLog
-from tradeview.backtest.types import Fill, OrderSide, Position, Trade
-from tradeview.data.types import Bar, Timeframe
-from tradeview.gui.main_window import MainWindow
+from tickforge.backtest.engine import BacktestResult
+from tickforge.backtest.event_log import EventLog
+from tickforge.backtest.types import Fill, OrderSide, Position, Trade
+from tickforge.data.types import Bar, Timeframe
+from tickforge.gui.main_window import MainWindow
 
 
 def _t(s: int = 0) -> datetime:

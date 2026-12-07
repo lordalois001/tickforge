@@ -22,9 +22,9 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from tradeview.data.types import Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.regime import RegimeDetector
+from tickforge.data.types import Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.regime import RegimeDetector
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 STRATEGIES_TEMPLATE = REPO_ROOT / "strategies" / "_template.py"
@@ -45,7 +45,7 @@ def _load(path: Path, synthetic_name: str) -> object:
 
 def test_strategies_template_imports_and_validates() -> None:
     assert STRATEGIES_TEMPLATE.exists(), "strategies/_template.py is missing"
-    module = _load(STRATEGIES_TEMPLATE, "_tradeview_test_strategies_template")
+    module = _load(STRATEGIES_TEMPLATE, "_tickforge_test_strategies_template")
     cls = module.MyStrategy  # type: ignore[attr-defined]
     assert issubclass(cls, Strategy)
     assert not cls.__abstractmethods__, (
@@ -65,7 +65,7 @@ def test_strategies_template_imports_and_validates() -> None:
 
 def test_detectors_template_imports_and_validates() -> None:
     assert DETECTORS_TEMPLATE.exists(), "detectors/_template.py is missing"
-    module = _load(DETECTORS_TEMPLATE, "_tradeview_test_detectors_template")
+    module = _load(DETECTORS_TEMPLATE, "_tickforge_test_detectors_template")
     cls = module.MyDetector  # type: ignore[attr-defined]
     assert issubclass(cls, RegimeDetector)
     assert cls.version, "Template detector must declare a `version`"

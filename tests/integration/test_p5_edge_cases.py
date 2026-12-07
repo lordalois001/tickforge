@@ -22,13 +22,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.exceptions import SymbolNotFoundError
-from tradeview.gui.app import bootstrap
-from tradeview.gui.replay.controller import ReplayController
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.exceptions import SymbolNotFoundError
+from tickforge.gui.app import bootstrap
+from tickforge.gui.replay.controller import ReplayController
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 pytestmark = pytest.mark.integration
 
@@ -146,8 +146,8 @@ def test_zero_bars_backtest_is_graceful() -> None:
 async def _try_fetch_unknown_symbol() -> None:
     """Probe the repo with a symbol that's not in `symbols` table.
     The repo raises ``SymbolNotFoundError`` with an actionable message
-    (per `tradeview.exceptions`)."""
-    from tradeview.data.storage.repository import BarRepository  # noqa: PLC0415
+    (per `tickforge.exceptions`)."""
+    from tickforge.data.storage.repository import BarRepository  # noqa: PLC0415
 
     async with BarRepository.from_settings() as repo:
         await repo.symbol_info("__definitely_not_a_real_symbol__")

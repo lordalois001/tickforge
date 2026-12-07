@@ -15,7 +15,7 @@ outputs in `/tmp/p2-validation/`.
 | Gaps detected during ingest | 18,069 |
 | 1m / 5m / 15m CAGGs refreshed | yes, full range |
 
-Verification with `tradeview bars head --symbol NQ_100 --timeframe 5m
+Verification with `tickforge bars head --symbol NQ_100 --timeframe 5m
 --limit 3` showed three real 2024-07-01 5m bars with realistic NQ-100
 prices around 19,776.
 
@@ -195,8 +195,8 @@ Would I trust this engine for real strategy research **today**?
 
 ## Issues found
 
-Tracked follow-ups: [#6 ORDER_PLACED event](https://github.com/lordalois001/tradeview/issues/6),
-[#7 fill-time on sparse data doc](https://github.com/lordalois001/tradeview/issues/7).
+Tracked follow-ups: [#6 ORDER_PLACED event](https://github.com/lordalois001/tickforge/issues/6),
+[#7 fill-time on sparse data doc](https://github.com/lordalois001/tickforge/issues/7).
 
 
 1. **`pending_orders` scans all historical orders → O(N×T) per

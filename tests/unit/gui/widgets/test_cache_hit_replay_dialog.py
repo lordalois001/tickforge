@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui.widgets.cache_hit_replay_dialog import (
+from tickforge.gui.widgets.cache_hit_replay_dialog import (
     CacheHitChoice,
     CacheHitReplayDialog,
 )

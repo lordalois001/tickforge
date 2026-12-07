@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.types`."""
+"""Tests for `tickforge.data.types`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tradeview.data.types import (
+from tickforge.data.types import (
     BAR_SCHEMA,
     TICK_SCHEMA,
     AssetClass,

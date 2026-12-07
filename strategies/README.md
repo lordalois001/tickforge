@@ -25,9 +25,9 @@ Konvention: ein File pro Strategie, Filename = snake_case der Klasse.
 ## Privatere Strategien
 
 Wenn du Strategien hast die nicht im Repo landen sollen:
-- User-Verzeichnis verwenden: `~/.tradeview/strategies/`
+- User-Verzeichnis verwenden: `~/.tickforge/strategies/`
 - Wird parallel zu diesem Ordner gescannt
-- Konfigurierbar via Settings oder `TRADEVIEW_USER_DIR` Env-Variable
+- Konfigurierbar via Settings oder `TICKFORGE_USER_DIR` Env-Variable
 
 ## Doku
 

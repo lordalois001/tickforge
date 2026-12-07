@@ -1,4 +1,4 @@
-"""Tests for `tradeview.gui.widgets.range_editor.RangeEditor`.
+"""Tests for `tickforge.gui.widgets.range_editor.RangeEditor`.
 
 Mirror of ``test_parameter_editor`` but checking the optimizer-side
 generation: each `Param` descriptor becomes a row with the right
@@ -15,15 +15,15 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QListWidget, QSpinBox
 
-from tradeview.gui.widgets.range_editor import RangeEditor
-from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-from tradeview.optimization.search_space import (
+from tickforge.gui.widgets.range_editor import RangeEditor
+from tickforge.optimization.params import CategoricalParam, FloatParam, IntParam
+from tickforge.optimization.search_space import (
     CategoricalChoices,
     FloatRange,
     IntRange,
 )
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _AllThreeParams(Strategy):

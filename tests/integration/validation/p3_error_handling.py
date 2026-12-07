@@ -15,10 +15,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _info() -> SymbolInfo:

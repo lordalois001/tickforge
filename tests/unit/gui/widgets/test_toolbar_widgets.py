@@ -16,14 +16,14 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QComboBox
 
-from tradeview.data.types import Timeframe
-from tradeview.discovery.registry import DiscoveryResult, Registry
-from tradeview.gui.widgets.strategy_picker import StrategyPicker
-from tradeview.gui.widgets.symbol_selector import (
+from tickforge.data.types import Timeframe
+from tickforge.discovery.registry import DiscoveryResult, Registry
+from tickforge.gui.widgets.strategy_picker import StrategyPicker
+from tickforge.gui.widgets.symbol_selector import (
     EMPTY_PLACEHOLDER as SYM_EMPTY,
 )
-from tradeview.gui.widgets.symbol_selector import SymbolSelector
-from tradeview.gui.widgets.timeframe_switch import TimeframeSwitch
+from tickforge.gui.widgets.symbol_selector import SymbolSelector
+from tickforge.gui.widgets.timeframe_switch import TimeframeSwitch
 
 # ─── SymbolSelector ────────────────────────────────────────────────────────
 
@@ -35,7 +35,7 @@ def test_symbol_selector_starts_in_empty_state(qapp: QApplication) -> None:
     # screen-readers / future code can detect it.
     assert sel.itemText(0) == SYM_EMPTY
     assert sel.isEnabled() is False
-    assert "tradeview symbols add" in sel.toolTip()
+    assert "tickforge symbols add" in sel.toolTip()
     assert sel.current_symbol() is None
     line_edit = sel.lineEdit()
     assert line_edit is not None
@@ -146,7 +146,7 @@ def test_strategy_picker_populates_from_discovery(qapp: QApplication, tmp_path: 
     (sdir / "alpha.py").write_text(
         dedent(
             """
-            from tradeview.strategy.base import Strategy
+            from tickforge.strategy.base import Strategy
             class AlphaStrategy(Strategy):
                 version = "1.2.3"
                 description = "Long when fast crosses slow."
@@ -194,7 +194,7 @@ def test_strategy_picker_uses_name_attribute_over_class_name(
     (sdir / "human.py").write_text(
         dedent(
             """
-            from tradeview.strategy.base import Strategy
+            from tickforge.strategy.base import Strategy
             class HumanReadableStrategy(Strategy):
                 version = "0.1.0"
                 name = "SMA Crossover (20/50)"

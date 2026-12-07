@@ -1,4 +1,4 @@
-"""Tests for `tradeview.logging`."""
+"""Tests for `tickforge.logging`."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import json
 import pytest
 import structlog
 
-from tradeview.config import LogLevel, get_settings
-from tradeview.logging import configure_logging, get_logger
+from tickforge.config import LogLevel, get_settings
+from tickforge.logging import configure_logging, get_logger
 
 
 @pytest.fixture(autouse=True)

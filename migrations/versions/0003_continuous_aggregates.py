@@ -17,7 +17,7 @@ Volume aggregation:
 
 Refresh policy: every CAGG refreshes every minute, looking back 2 days. The
 "forming" bar that's currently incomplete is built in Python by the BarBuilder
-(see `tradeview.data.aggregation`), not by the CAGG.
+(see `tickforge.data.aggregation`), not by the CAGG.
 
 NOTE on transactions: CAGG creation needs autocommit. We commit the wrapping
 transaction first, run the DDL on the raw DBAPI connection in autocommit mode,

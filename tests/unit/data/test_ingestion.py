@@ -1,4 +1,4 @@
-"""Unit tests for the pure helpers in `tradeview.data.ingestion`.
+"""Unit tests for the pure helpers in `tickforge.data.ingestion`.
 
 The DB write path (`IngestionPipeline.ingest` end-to-end) is covered by an
 integration test against the real TimescaleDB; here we only verify the
@@ -11,8 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import polars as pl
 
-from tradeview.data.ingestion import bar_records, dedup_ticks, detect_gaps
-from tradeview.data.types import BAR_SCHEMA, TICK_SCHEMA
+from tickforge.data.ingestion import bar_records, dedup_ticks, detect_gaps
+from tickforge.data.types import BAR_SCHEMA, TICK_SCHEMA
 
 
 def _tick_df(rows: list[dict[str, object]]) -> pl.DataFrame:

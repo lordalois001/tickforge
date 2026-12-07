@@ -37,12 +37,12 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.aggregation.tick_aggregator import TickAggregator
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Bar, SymbolInfo, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.aggregation.tick_aggregator import TickAggregator
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Bar, SymbolInfo, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 SYMBOL = "NQ_100"
 PRIMARY_TF = Timeframe.M5

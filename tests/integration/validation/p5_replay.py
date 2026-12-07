@@ -37,16 +37,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEventLoop, QSize, QTimer
 from PySide6.QtWidgets import QApplication
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.aggregation.bar_builder import BarBuilder
-from tradeview.data.aggregation.tick_aggregator import TickAggregator
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Bar, Timeframe
-from tradeview.gui.app import bootstrap
-from tradeview.gui.main_window import MainWindow
-from tradeview.gui.replay.controller import ReplaySpeed
-from tradeview.gui.replay.indicator_series import compute_indicator_series
-from tradeview.strategy.base import Strategy
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.aggregation.bar_builder import BarBuilder
+from tickforge.data.aggregation.tick_aggregator import TickAggregator
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Bar, Timeframe
+from tickforge.gui.app import bootstrap
+from tickforge.gui.main_window import MainWindow
+from tickforge.gui.replay.controller import ReplaySpeed
+from tickforge.gui.replay.indicator_series import compute_indicator_series
+from tickforge.strategy.base import Strategy
 
 SYMBOL = "NQ_100"
 TF = Timeframe.M5
@@ -154,7 +154,7 @@ async def main() -> int:  # noqa: PLR0915 — validation script, intentionally i
 
     # ─── 3. Performance benchmark — ReplayController at MAX ────────────
     print("\n[3] Benchmarking ReplayController at ReplaySpeed.MAX...")
-    from tradeview.gui.replay.controller import ReplayController  # noqa: PLC0415
+    from tickforge.gui.replay.controller import ReplayController  # noqa: PLC0415
 
     bench_ctrl = ReplayController()
     tick_count = 0
@@ -186,7 +186,7 @@ async def main() -> int:  # noqa: PLR0915 — validation script, intentionally i
 
     # ─── 4. Trade-marker tooltip spot-check ────────────────────────────
     if result.trades:
-        from tradeview.gui.chart.trade_markers import format_trade_tooltip  # noqa: PLC0415
+        from tickforge.gui.chart.trade_markers import format_trade_tooltip  # noqa: PLC0415
 
         sample_tip = format_trade_tooltip(result.trades[0])
         print(f"\n[4] Trade-marker tooltip sample: {sample_tip!r}")

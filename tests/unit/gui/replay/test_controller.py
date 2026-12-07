@@ -16,11 +16,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.gui.replay.controller import ReplayController, ReplaySpeed
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

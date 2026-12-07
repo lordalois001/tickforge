@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.gui.panes.equity_curve_pane import EquityCurvePane
-from tradeview.gui.panes.oscillator_pane import OscillatorPane
+from tickforge.gui.panes.equity_curve_pane import EquityCurvePane
+from tickforge.gui.panes.oscillator_pane import OscillatorPane
 
 
 def _times(n: int) -> list[datetime]:

@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.sources.dukascopy.DukascopyParquetSource`.
+"""Tests for `tickforge.data.sources.dukascopy.DukascopyParquetSource`.
 
 Tests use SYNTHETIC mini-parquets in `tmp_path` (per project convention) —
 they never touch the real ~/Downloads/dukascopy_data/ files.
@@ -12,10 +12,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from tradeview.data.sources.base import DataSource
-from tradeview.data.sources.dukascopy import DukascopyParquetSource
-from tradeview.data.types import TICK_SCHEMA
-from tradeview.exceptions import DataSourceError
+from tickforge.data.sources.base import DataSource
+from tickforge.data.sources.dukascopy import DukascopyParquetSource
+from tickforge.data.types import TICK_SCHEMA
+from tickforge.exceptions import DataSourceError
 
 pytestmark = pytest.mark.asyncio
 

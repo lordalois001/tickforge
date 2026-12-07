@@ -12,13 +12,13 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from tradeview.data.types import Timeframe
-from tradeview.gui.main_window import MainWindow
+from tickforge.data.types import Timeframe
+from tickforge.gui.main_window import MainWindow
 
 
 def test_construction_yields_expected_widget_tree(qapp: QApplication) -> None:
     win = MainWindow()
-    assert win.windowTitle() == "TradeView"
+    assert win.windowTitle() == "TickForge"
     # Toolbar children are present.
     assert win.symbol_selector is not None
     assert win.timeframe_switch is not None
@@ -45,7 +45,7 @@ def test_strategies_dir_populates_picker(qapp: QApplication, tmp_path: Path) -> 
     sdir = tmp_path / "strategies"
     sdir.mkdir()
     (sdir / "demo.py").write_text(
-        "from tradeview.strategy.base import Strategy\n"
+        "from tickforge.strategy.base import Strategy\n"
         "class DemoStrategy(Strategy):\n"
         "    version = '0.1.0'\n"
         "    description = 'demo'\n"
@@ -75,8 +75,8 @@ def test_params_box_min_size_stable_when_many_param_strategy_selected(
         f"p{i} = IntParam(default=1, low=0, high=100, step=1)" for i in range(13)
     )
     (sdir / "big.py").write_text(
-        "from tradeview.strategy.base import Strategy\n"
-        "from tradeview.optimization.params import IntParam\n"
+        "from tickforge.strategy.base import Strategy\n"
+        "from tickforge.optimization.params import IntParam\n"
         "class BigStrategy(Strategy):\n"
         "    version = '0.1.0'\n"
         "    description = 'big'\n"
@@ -130,7 +130,7 @@ def test_show_no_data_pushes_message_through_bridge(qapp: QApplication) -> None:
     assert empty_state_emits, "no set_empty_state command emitted"
     payload = empty_state_emits[-1][1]
     assert "NQ_100" in payload
-    assert "tradeview ingest dukascopy" in payload
+    assert "tickforge ingest dukascopy" in payload
 
 
 def test_chart_view_has_min_height_so_candles_render(qapp: QApplication) -> None:
@@ -211,7 +211,7 @@ def _wipe_main_window_settings() -> None:
     """Clean QSettings to insulate a test from prior-session state."""
     from PySide6.QtCore import QSettings  # noqa: PLC0415
 
-    s = QSettings("TradeView", "TradeView")
+    s = QSettings("TickForge", "TickForge")
     for key in (
         "MainWindow/geometry",
         "MainWindow/state",
@@ -305,7 +305,7 @@ def test_restore_geometry_overrides_tiny_chart_stack(qapp: QApplication, tmp_pat
     a crushed chart."""
     from PySide6.QtCore import QSettings  # noqa: PLC0415
 
-    s = QSettings("TradeView", "TradeView")
+    s = QSettings("TickForge", "TickForge")
     # Save fake state where chart-stack got 50 px and bottom-tabs got 850.
     # Use a fresh QSplitter to produce a valid `saveState()` blob with
     # the desired sizes — that way restoreState() actually returns True

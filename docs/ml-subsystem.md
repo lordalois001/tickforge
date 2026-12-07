@@ -1,6 +1,6 @@
 # Machine Learning Subsystem
 
-Design für `tradeview.ml`: trainierbare Modelle für Regime-Detection und Strategy-Signale.
+Design für `tickforge.ml`: trainierbare Modelle für Regime-Detection und Strategy-Signale.
 
 ## Inhalt
 

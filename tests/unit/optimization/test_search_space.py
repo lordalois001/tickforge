@@ -1,4 +1,4 @@
-"""Tests for `tradeview.optimization.search_space`."""
+"""Tests for `tickforge.optimization.search_space`."""
 
 from __future__ import annotations
 
@@ -7,15 +7,15 @@ import random
 
 import pytest
 
-from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-from tradeview.optimization.search_space import (
+from tickforge.optimization.params import CategoricalParam, FloatParam, IntParam
+from tickforge.optimization.search_space import (
     CategoricalChoices,
     FloatRange,
     IntRange,
     SearchSpace,
 )
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _S(Strategy):

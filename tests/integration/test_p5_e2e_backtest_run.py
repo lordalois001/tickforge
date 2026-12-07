@@ -19,11 +19,11 @@ from pathlib import Path
 
 import pytest
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.backtest.event_log import EventType
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.discovery.registry import Registry
-from tradeview.strategy.base import Strategy
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.backtest.event_log import EventType
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.discovery.registry import Registry
+from tickforge.strategy.base import Strategy
 
 # This test runs sync against synthetic bars; no DB needed.
 pytestmark = pytest.mark.integration
@@ -162,8 +162,8 @@ def test_backtest_result_indicator_cache_round_trips_with_replay_helper() -> Non
     = (Timeframe.M5,)`), so the primary-bar series we hand to the helper
     must be M5 too; M1 here would land every handle in `bundle.skipped`.
     """
-    from tradeview.data.aggregation.bar_builder import BarBuilder  # noqa: PLC0415
-    from tradeview.gui.replay.indicator_series import (  # noqa: PLC0415
+    from tickforge.data.aggregation.bar_builder import BarBuilder  # noqa: PLC0415
+    from tickforge.gui.replay.indicator_series import (  # noqa: PLC0415
         compute_indicator_series,
     )
 

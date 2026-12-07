@@ -1,4 +1,4 @@
-"""Tests for `tradeview.discovery.registry.Registry`.
+"""Tests for `tickforge.discovery.registry.Registry`.
 
 Synthetic strategy / detector files in `tmp_path`. The registry must:
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from textwrap import dedent
 
-from tradeview.discovery.registry import Registry
+from tickforge.discovery.registry import Registry
 
 
 def _write(path: Path, text: str) -> None:
@@ -30,7 +30,7 @@ def test_finds_concrete_strategy(tmp_path: Path) -> None:
     _write(
         sdir / "alpha.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
 
         class AlphaStrategy(Strategy):
             version = "0.1.0"
@@ -49,7 +49,7 @@ def test_finds_concrete_detector(tmp_path: Path) -> None:
         ddir / "trend.py",
         """
         from enum import Enum
-        from tradeview.strategy.regime import RegimeDetector
+        from tickforge.strategy.regime import RegimeDetector
 
         class Regime(Enum):
             UP = "up"
@@ -74,7 +74,7 @@ def test_underscore_prefixed_files_are_skipped(tmp_path: Path) -> None:
     _write(
         sdir / "_template.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
         class TemplateStrategy(Strategy):
             version = "0.1.0"
             def on_bar(self, ctx, bar): pass
@@ -90,7 +90,7 @@ def test_hidden_classes_are_skipped(tmp_path: Path) -> None:
     _write(
         sdir / "two.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
 
         class Visible(Strategy):
             version = "0.1.0"
@@ -113,7 +113,7 @@ def test_abstract_intermediates_are_skipped(tmp_path: Path) -> None:
     _write(
         sdir / "mixed.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
 
         class AbstractBase(Strategy):
             # Inherits abstract on_bar; not a concrete strategy.
@@ -139,7 +139,7 @@ def test_broken_file_is_reported_not_fatal(tmp_path: Path) -> None:
     _write(
         sdir / "ok.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
         class OkStrategy(Strategy):
             version = "0.1.0"
             def on_bar(self, ctx, bar): pass
@@ -167,7 +167,7 @@ def test_recursive_walk_finds_nested_files(tmp_path: Path) -> None:
     _write(
         sdir / "deep" / "deeper" / "nested.py",
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
         class DeepStrategy(Strategy):
             version = "0.1.0"
             def on_bar(self, ctx, bar): pass
@@ -191,7 +191,7 @@ def test_rescan_picks_up_changes(tmp_path: Path) -> None:
     _write(
         target,
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
         class EvolvingStrategy(Strategy):
             version = "0.1.0"
             description = "first"
@@ -205,7 +205,7 @@ def test_rescan_picks_up_changes(tmp_path: Path) -> None:
     _write(
         target,
         """
-        from tradeview.strategy.base import Strategy
+        from tickforge.strategy.base import Strategy
         class EvolvingStrategy(Strategy):
             version = "0.2.0"
             description = "second"

@@ -7,16 +7,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from tradeview.data.types import Timeframe
-from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.data.types import Timeframe
+from tickforge.optimization.params import CategoricalParam, FloatParam, IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from tradeview.backtest.types import Fill, Trade
-    from tradeview.data.types import Bar, Tick
+    from tickforge.backtest.types import Fill, Trade
+    from tickforge.data.types import Bar, Tick
 
 
 class MyStrategy(Strategy):

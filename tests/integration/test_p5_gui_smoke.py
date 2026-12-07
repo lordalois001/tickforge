@@ -23,18 +23,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.backtest.event_log import EventLog
-from tradeview.backtest.types import Fill, OrderSide, Trade
-from tradeview.data.aggregation.bar_builder import BarBuilder
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.gui.app import bootstrap
-from tradeview.gui.main_window import MainWindow
-from tradeview.gui.replay.controller import ReplaySpeed
-from tradeview.gui.widgets.strategy_tester_tab import RunState
-from tradeview.optimization.params import IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.backtest.event_log import EventLog
+from tickforge.backtest.types import Fill, OrderSide, Trade
+from tickforge.data.aggregation.bar_builder import BarBuilder
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.gui.app import bootstrap
+from tickforge.gui.main_window import MainWindow
+from tickforge.gui.replay.controller import ReplaySpeed
+from tickforge.gui.widgets.strategy_tester_tab import RunState
+from tickforge.optimization.params import IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 pytestmark = pytest.mark.integration
 

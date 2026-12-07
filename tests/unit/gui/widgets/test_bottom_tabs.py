@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication, QLabel
 
-from tradeview.gui.widgets.bottom_tabs import BottomTabs
+from tickforge.gui.widgets.bottom_tabs import BottomTabs
 
 
 def test_exposes_six_named_tabs(qapp: QApplication) -> None:

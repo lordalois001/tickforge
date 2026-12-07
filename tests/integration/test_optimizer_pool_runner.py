@@ -36,14 +36,14 @@ import polars as pl
 import psutil
 import pytest
 
-from tradeview.data.storage.optimizer_repository import OptimizerRunRecord
-from tradeview.data.types import BAR_SCHEMA, AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.optimization.objective import MetricObjective
-from tradeview.optimization.optimizer import GridSearchOptimizer
-from tradeview.optimization.pool_runner import PoolOptimizerRunner
-from tradeview.optimization.runner import RunSpec
-from tradeview.optimization.search_space import IntRange, SearchSpace
-from tradeview.optimization.trial import Trial
+from tickforge.data.storage.optimizer_repository import OptimizerRunRecord
+from tickforge.data.types import BAR_SCHEMA, AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.optimization.objective import MetricObjective
+from tickforge.optimization.optimizer import GridSearchOptimizer
+from tickforge.optimization.pool_runner import PoolOptimizerRunner
+from tickforge.optimization.runner import RunSpec
+from tickforge.optimization.search_space import IntRange, SearchSpace
+from tickforge.optimization.trial import Trial
 
 # ─── stubs ──────────────────────────────────────────────────────────────────
 
@@ -173,9 +173,9 @@ _STRATEGY_SOURCE = textwrap.dedent(
 
     Must NOT start with an underscore -- `Registry.scan` skips those.
     """
-    from tradeview.strategy.base import Strategy
-    from tradeview.optimization.params import IntParam
-    from tradeview.data.types import Timeframe
+    from tickforge.strategy.base import Strategy
+    from tickforge.optimization.params import IntParam
+    from tickforge.data.types import Timeframe
 
 
     class PoolTestStrategy(Strategy):
@@ -218,7 +218,7 @@ def _spec_for(strategy_cls: type, start: datetime, end: datetime) -> RunSpec:
 def _load_strategy_from_plugin_dir(plugin_dir: Path, name: str) -> type:
     """Mirror what the worker does, on the parent side, so we can pass
     the class to `RunSpec`. In production code the GUI does this once."""
-    from tradeview.discovery.registry import Registry  # noqa: PLC0415
+    from tickforge.discovery.registry import Registry  # noqa: PLC0415
 
     result = Registry().scan(strategies_dir=plugin_dir)
     for cls in result.strategies.values():
@@ -352,9 +352,9 @@ async def test_pool_memory_baseline_50_trials_4_workers(plugin_dir: Path) -> Non
 _BROKEN_STRATEGY = textwrap.dedent(
     '''
     """Strategy that raises during construction."""
-    from tradeview.strategy.base import Strategy
-    from tradeview.optimization.params import IntParam
-    from tradeview.data.types import Timeframe
+    from tickforge.strategy.base import Strategy
+    from tickforge.optimization.params import IntParam
+    from tickforge.data.types import Timeframe
 
 
     class BrokenStrategy(Strategy):

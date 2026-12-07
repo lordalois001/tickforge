@@ -6,7 +6,7 @@ are all *expensive* bugs — they make a losing strategy look profitable in test
 and the gap appears in live.
 
 This document is the **single source of truth** for the engine's contract. Every
-non-trivial change to `tradeview.backtest` must keep the rules below intact, and
+non-trivial change to `tickforge.backtest` must keep the rules below intact, and
 every behaviour-changing PR must update this file in lock-step.
 
 ## Event-loop ordering
@@ -106,6 +106,13 @@ Two-stage. The stop trigger uses the Stop-Buy / Stop-Sell rules above; once
 triggered, the order becomes a Limit and is matched in the same or a later
 bar by the Limit rules. If the stop triggers but the limit can't fill in the
 same bar, the limit remains pending.
+
+## Slippage and cancelled brackets
+
+Slippage applies to market and stop orders only; limit and stop-limit orders
+never fill worse than their limit. When a fill flattens or reverses the
+position, the stop-loss and take-profit orders of the closed position are
+cancelled. Sharpe, Sortino and Calmar are computed from daily returns.
 
 ## Bracket orders (entry + stop-loss + take-profit)
 

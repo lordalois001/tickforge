@@ -1,15 +1,15 @@
-"""Tests for `tradeview.backtest.slippage`."""
+"""Tests for `tickforge.backtest.slippage`."""
 
 from __future__ import annotations
 
 import pytest
 
-from tradeview.backtest.slippage import (
+from tickforge.backtest.slippage import (
     FixedTickSlippage,
     SlippageModel,
     VolumeProportionalSlippage,
 )
-from tradeview.backtest.types import OrderSide
+from tickforge.backtest.types import OrderSide
 
 # ─── FixedTickSlippage ──────────────────────────────────────────────────────
 

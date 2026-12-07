@@ -5,8 +5,8 @@ Schritt-für-Schritt vom leeren Verzeichnis zum lauffähigen Setup.
 ## 1. GitHub-Repo anlegen
 
 ```bash
-# Auf GitHub: neues privates Repo "tradeview" erstellen (ohne README/.gitignore)
-gh repo create tradeview --private --description "Python TradingView clone"
+# Auf GitHub: neues privates Repo "tickforge" erstellen (ohne README/.gitignore)
+gh repo create tickforge --private --description "Python backtesting platform"
 ```
 
 ## 2. Files in lokales Verzeichnis kopieren
@@ -14,10 +14,10 @@ gh repo create tradeview --private --description "Python TradingView clone"
 Die generierten Files in ein leeres Verzeichnis legen, dann:
 
 ```bash
-cd tradeview
+cd tickforge
 git init
 git branch -M main
-git remote add origin git@github.com:DEIN-USER/tradeview.git
+git remote add origin git@github.com:DEIN-USER/tickforge.git
 ```
 
 ## 3. Tools installieren (falls noch nicht)
@@ -79,7 +79,7 @@ Template: `.github/ISSUE_TEMPLATE/task.yml`.
 ## 9. Mit Claude Code loslegen
 
 ```bash
-cd tradeview
+cd tickforge
 claude
 ```
 

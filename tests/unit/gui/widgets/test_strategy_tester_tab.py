@@ -7,15 +7,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from PySide6.QtCore import QDateTime
 
-from tradeview.data.types import Timeframe
-from tradeview.gui.widgets.strategy_tester_tab import (
+from tickforge.data.types import Timeframe
+from tickforge.gui.widgets.strategy_tester_tab import (
     RunRequest,
     RunState,
     StrategyTesterTab,
 )
-from tradeview.optimization.params import IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.optimization.params import IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _MyStrategy(Strategy):

@@ -44,13 +44,13 @@ jobs:
       timescaledb:
         image: timescale/timescaledb:latest-pg16
         env:
-          POSTGRES_DB: tradeview_test
-          POSTGRES_USER: tradeview
+          POSTGRES_DB: tickforge_test
+          POSTGRES_USER: tickforge
           POSTGRES_PASSWORD: testpass
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U tradeview"
+          --health-cmd "pg_isready -U tickforge"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -58,8 +58,8 @@ jobs:
     env:
       DB_HOST: localhost
       DB_PORT: 5432
-      DB_NAME: tradeview_test
-      DB_USER: tradeview
+      DB_NAME: tickforge_test
+      DB_USER: tickforge
       DB_PASSWORD: testpass
       QT_QPA_PLATFORM: offscreen
 
@@ -121,13 +121,13 @@ jobs:
       timescaledb:
         image: timescale/timescaledb:latest-pg16
         env:
-          POSTGRES_DB: tradeview_test
-          POSTGRES_USER: tradeview
+          POSTGRES_DB: tickforge_test
+          POSTGRES_USER: tickforge
           POSTGRES_PASSWORD: testpass
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U tradeview"
+          --health-cmd "pg_isready -U tickforge"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -135,8 +135,8 @@ jobs:
     env:
       DB_HOST: localhost
       DB_PORT: 5432
-      DB_NAME: tradeview_test
-      DB_USER: tradeview
+      DB_NAME: tickforge_test
+      DB_USER: tickforge
       DB_PASSWORD: testpass
       QT_QPA_PLATFORM: offscreen
 

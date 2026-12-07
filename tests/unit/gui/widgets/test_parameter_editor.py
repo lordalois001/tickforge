@@ -1,4 +1,4 @@
-"""Tests for `tradeview.gui.widgets.parameter_editor.ParameterEditor`.
+"""Tests for `tickforge.gui.widgets.parameter_editor.ParameterEditor`.
 
 The editor is auto-generated from `Strategy.parameters()`, so each
 declared `Param` descriptor must map to exactly one widget of the
@@ -24,10 +24,10 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QSpinBox
 
-from tradeview.gui.widgets.parameter_editor import ParameterEditor
-from tradeview.optimization.params import CategoricalParam, FloatParam, IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.gui.widgets.parameter_editor import ParameterEditor
+from tickforge.optimization.params import CategoricalParam, FloatParam, IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _AllThreeParams(Strategy):

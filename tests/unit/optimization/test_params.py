@@ -1,4 +1,4 @@
-"""Tests for `tradeview.optimization.params`."""
+"""Tests for `tickforge.optimization.params`."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tradeview.optimization.params import (
+from tickforge.optimization.params import (
     CategoricalParam,
     FloatParam,
     IntParam,

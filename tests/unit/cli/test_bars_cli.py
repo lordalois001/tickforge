@@ -1,10 +1,10 @@
-"""Smoke tests for `tradeview bars`."""
+"""Smoke tests for `tickforge bars`."""
 
 from __future__ import annotations
 
 from click.testing import CliRunner
 
-from tradeview.cli import main
+from tickforge.cli import main
 
 
 def test_bars_group_lists_head_subcommand() -> None:

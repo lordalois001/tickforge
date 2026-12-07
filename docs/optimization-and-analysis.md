@@ -1,13 +1,13 @@
 # Optimization & Analysis Design
 
-Detail-Design für `tradeview.optimization` und `tradeview.analysis`.
+Detail-Design für `tickforge.optimization` und `tickforge.analysis`.
 
 ## Parameter-Deklaration
 
 Parameter werden als Class-Level-Attribute auf der Strategy deklariert:
 
 ```python
-from tradeview.optimization.params import IntParam, FloatParam, CategoricalParam
+from tickforge.optimization.params import IntParam, FloatParam, CategoricalParam
 
 class MaCrossover(Strategy):
     fast = IntParam(default=10, low=5, high=50, step=1)

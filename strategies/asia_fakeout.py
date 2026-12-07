@@ -2,7 +2,7 @@
 
 Fades failed breaks of the Asia-session range during the London session.
 Originally written for Forex (pip_size=0.0001) — ported to the real
-TradeView strategy API and made instrument-agnostic. The default
+TickForge strategy API and made instrument-agnostic. The default
 ``pip_size = 1.0`` is the NQ-point size; for MNQ/NQ use 1.0, for
 EUR_USD set it to 0.0001 from the GUI/optimizer.
 """
@@ -13,14 +13,14 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, ClassVar
 
-from tradeview.backtest.types import OrderSide
-from tradeview.data.types import Timeframe
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.types import OrderSide
+from tickforge.data.types import Timeframe
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 if TYPE_CHECKING:
-    from tradeview.data.types import Bar
+    from tickforge.data.types import Bar
 
 
 class AsiaFakeout(Strategy):
@@ -28,10 +28,10 @@ class AsiaFakeout(Strategy):
 
     name: ClassVar[str] = "Asia Fakeout"
     description: ClassVar[str] = "Fades failed Asia-range breakouts during London hours."
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.0.1"
     timeframes: ClassVar[Sequence[Timeframe]] = (Timeframe.M5,)
 
-    # Session windows are minutes after midnight in UTC (ctx.now is UTC).
+    # Session windows are minutes after midnight in UTC (bar times are UTC).
     asia_session_start = IntParam(default=0, low=0, high=1439, step=15)
     asia_session_end = IntParam(default=360, low=0, high=1439, step=15)
     london_session_start = IntParam(default=420, low=0, high=1439, step=15)
@@ -54,7 +54,8 @@ class AsiaFakeout(Strategy):
         self._reset_session_state(None)
 
     def on_bar(self, ctx: StrategyContext, bar: Bar) -> None:
-        now = ctx.now
+        # Assign a candle to a session by its open time; ctx.now is its close.
+        now = bar.time
         session_id = self._session_id(now)
         if session_id != self.session_id:
             self._reset_session_state(session_id)

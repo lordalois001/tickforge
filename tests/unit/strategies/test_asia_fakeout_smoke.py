@@ -13,11 +13,11 @@ from pathlib import Path
 
 from strategies.asia_fakeout import AsiaFakeout
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.data.types import Bar, Timeframe
-from tradeview.discovery.registry import Registry
-from tradeview.strategy.context import BacktestContext
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.data.types import Bar, Timeframe
+from tickforge.discovery.registry import Registry
+from tickforge.strategy.context import BacktestContext
 
 
 def _ctx() -> BacktestContext:
@@ -47,7 +47,7 @@ def _m5(time: datetime, *, open_: float, high: float, low: float, close: float) 
 
 def test_strategy_metadata() -> None:
     assert AsiaFakeout.name == "Asia Fakeout"
-    assert AsiaFakeout.version == "1.0.0"
+    assert AsiaFakeout.version == "1.0.1"
     assert AsiaFakeout.timeframes == (Timeframe.M5,)
 
 
@@ -100,3 +100,27 @@ def test_discovery_finds_the_strategy() -> None:
     result = Registry().scan(strategies_dir=strategies_dir, detectors_dir=None)
     names = [cls.__name__ for cls in result.strategies.values()]
     assert "AsiaFakeout" in names, f"AsiaFakeout missing from discovery; errors: {result.errors}"
+
+
+def test_candle_belongs_to_the_session_of_its_open_time() -> None:
+    """The 05:55 candle closes at 06:00 but still belongs to the Asia box."""
+    strategy = AsiaFakeout()
+    strategy.on_start(None)  # type: ignore[arg-type]
+    bar = Bar(
+        time=datetime(2024, 1, 2, 5, 55, tzinfo=UTC),
+        symbol="X",
+        timeframe=Timeframe.M5,
+        open=100.0,
+        high=105.0,
+        low=95.0,
+        close=101.0,
+        volume=None,
+        tick_count=1,
+        buy_volume=None,
+        sell_volume=None,
+        vwap=None,
+    )
+
+    strategy.on_bar(None, bar)  # type: ignore[arg-type]
+
+    assert (strategy.asia_high, strategy.asia_low) == (105.0, 95.0)

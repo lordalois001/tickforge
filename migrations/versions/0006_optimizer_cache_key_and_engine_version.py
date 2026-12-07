@@ -9,7 +9,7 @@ Phase 5b: trial-result caching.
 * `optimizer_trials.cache_key` — SHA-256 hex digest covering everything
   that determines a trial outcome (strategy name+version, symbol, time
   range, params, engine version, initial cash). See
-  `tradeview.optimization.trial.compute_cache_key` for the canonical
+  `tickforge.optimization.trial.compute_cache_key` for the canonical
   recipe.
 * Partial unique index on `cache_key` for `WHERE cache_key IS NOT NULL
   AND status = 'completed'` — only completed trials are cache-eligible,

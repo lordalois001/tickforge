@@ -13,11 +13,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.backtest.event_log import EventLog, EventType
-from tradeview.backtest.types import Fill, OrderSide, OrderType
-from tradeview.strategy.context import BacktestContext
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.backtest.event_log import EventLog, EventType
+from tickforge.backtest.types import Fill, OrderSide, OrderType
+from tickforge.strategy.context import BacktestContext
 
 
 def _t(s: int = 0) -> datetime:

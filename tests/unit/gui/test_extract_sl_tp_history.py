@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from tradeview.backtest.event_log import EventLog
-from tradeview.backtest.types import Fill, OrderSide, Trade
-from tradeview.gui.main_window import _extract_sl_tp_history
+from tickforge.backtest.event_log import EventLog
+from tickforge.backtest.types import Fill, OrderSide, Trade
+from tickforge.gui.main_window import _extract_sl_tp_history
 
 
 def _t(s: int = 0) -> datetime:

@@ -10,10 +10,10 @@ bars and asserts identical fills, identical trades.
 
 from __future__ import annotations
 
-from tradeview.data.types import Bar, Timeframe
-from tradeview.optimization.params import IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.data.types import Bar, Timeframe
+from tickforge.optimization.params import IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class SmaCrossoverIndicatorBased(Strategy):

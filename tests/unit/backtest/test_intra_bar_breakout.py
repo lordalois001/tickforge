@@ -25,8 +25,8 @@ from tests.integration.validation.p5c_intra_bar_breakout import (
     BreakoutClose,
     BreakoutIntra,
 )
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
 
 # The validation script's strategies use M5 (300s) to match the
 # real-data NQ_100 fixture. For the unit test we want a 60-bar

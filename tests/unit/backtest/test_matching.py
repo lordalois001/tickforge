@@ -1,4 +1,4 @@
-"""Tests for `tradeview.backtest.matching`.
+"""Tests for `tickforge.backtest.matching`.
 
 This is the most safety-critical module in the engine. Every fill-decision
 table in `docs/backtest-semantics.md` is mirrored here, plus a hypothesis
@@ -14,10 +14,10 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.backtest.matching import match_orders
-from tradeview.backtest.slippage import FixedTickSlippage
-from tradeview.backtest.types import Order, OrderSide, OrderStatus, OrderType
-from tradeview.data.types import Bar, Timeframe
+from tickforge.backtest.matching import match_orders
+from tickforge.backtest.slippage import FixedTickSlippage
+from tickforge.backtest.types import Order, OrderSide, OrderStatus, OrderType
+from tickforge.data.types import Bar, Timeframe
 
 # ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -372,7 +372,7 @@ def test_property_fills_are_within_bar_range(case: tuple[Bar, list[Order]]) -> N
 # ─── Slippage applied at the right point ────────────────────────────────────
 
 
-def test_limit_buy_at_limit_with_slippage_clamped_to_bar_high() -> None:
+def test_limit_buy_at_limit_takes_no_slippage() -> None:
     """Limit buy fills at limit; slippage pushes it up but never above bar.high."""
     bar = _bar(open_=101.0, high=100.3, low=99.5, close=100.0)
     # Note: high < open is impossible in real data, but the matcher clamps
@@ -380,8 +380,8 @@ def test_limit_buy_at_limit_with_slippage_clamped_to_bar_high() -> None:
     bar = _bar(open_=101.0, high=101.5, low=99.5, close=100.0)
     order = _order(OrderType.LIMIT, OrderSide.BUY, limit=100.0)
     fills = match_orders(bar, [order], slippage=FixedTickSlippage(8), tick_size=0.25)
-    # raw fill = 100.0; slippage = +2.0 → 102.0 → clamped to bar.high = 101.5
-    assert fills[0].price == pytest.approx(101.5)
+    # Limit-priced orders take no slippage.
+    assert fills[0].price == pytest.approx(100.0)
 
 
 def test_stop_buy_with_slippage_clamped_to_bar_high() -> None:

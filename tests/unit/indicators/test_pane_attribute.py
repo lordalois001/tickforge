@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from tradeview.indicators.base import _REGISTRY, IndicatorPane
+from tickforge.indicators.base import _REGISTRY, IndicatorPane
 
 # Indicators denominated in price overlay the main chart; everything
 # else goes to the sub-pane. The mapping is the contract; if a new

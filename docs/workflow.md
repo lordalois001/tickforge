@@ -8,12 +8,12 @@ danach reicht das Cheat-Sheet am Ende.
 ```bash
 # Repo lokal vorbereiten
 cd ~/projects
-unzip tradeview-scaffold.zip
-mv repo tradeview
-cd tradeview
+unzip tickforge-scaffold.zip
+mv repo tickforge
+cd tickforge
 
 # GitHub-Repo anlegen (privat)
-gh repo create tradeview --private --source=. --remote=origin
+gh repo create tickforge --private --source=. --remote=origin
 git add .
 git commit -m "chore: initial project scaffolding"
 git push -u origin main
@@ -32,7 +32,7 @@ gh issue create --title "[Phase 1a] DB-Schema mit Hypertable + Continuous Aggreg
 ### 1. Session starten
 
 ```bash
-cd ~/projects/tradeview
+cd ~/projects/tickforge
 git pull                  # falls du an anderem Rechner gearbeitet hast
 claude                    # Claude Code öffnen
 ```

@@ -1,4 +1,4 @@
-"""Integration tests for `tradeview.data.storage.repository.BarRepository`.
+"""Integration tests for `tickforge.data.storage.repository.BarRepository`.
 
 Run against the real TimescaleDB started by docker-compose. Skipped
 automatically when no DB is reachable (see `tests/integration/conftest.py`).
@@ -14,9 +14,9 @@ import psycopg
 import pytest
 from sqlalchemy.engine import Engine
 
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import BAR_SCHEMA, Timeframe
-from tradeview.exceptions import SymbolNotFoundError
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import BAR_SCHEMA, Timeframe
+from tickforge.exceptions import SymbolNotFoundError
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -197,8 +197,8 @@ async def test_get_bars_m5_aggregation_matches_bar_builder(
     same 1s input. The repository and the backtest engine must agree
     on what an M5 bar *is* — otherwise the chart would display
     different candles than the engine traded against."""
-    from tradeview.data.aggregation.bar_builder import BarBuilder  # noqa: PLC0415
-    from tradeview.data.types import Bar  # noqa: PLC0415
+    from tickforge.data.aggregation.bar_builder import BarBuilder  # noqa: PLC0415
+    from tickforge.data.types import Bar  # noqa: PLC0415
 
     sid = _register_symbol(raw_conn, "ES")
     base = datetime(2024, 7, 2, 14, 0, 0, tzinfo=UTC)
@@ -501,7 +501,7 @@ async def test_get_bars_propagates_symbol_not_found(
                 datetime(2024, 1, 1, tzinfo=UTC),
                 datetime(2024, 1, 2, tzinfo=UTC),
             )
-        assert "tradeview symbols add MISSING" in str(exc_info.value)
+        assert "tickforge symbols add MISSING" in str(exc_info.value)
 
 
 # ─── list_symbols ────────────────────────────────────────────────────────────

@@ -1,16 +1,16 @@
-"""Tests for `tradeview.backtest.commission`."""
+"""Tests for `tickforge.backtest.commission`."""
 
 from __future__ import annotations
 
 import pytest
 
-from tradeview.backtest.commission import (
+from tickforge.backtest.commission import (
     CommissionModel,
     PercentOfNotional,
     PerContract,
     PerTrade,
 )
-from tradeview.backtest.types import OrderSide
+from tickforge.backtest.types import OrderSide
 
 # ─── PerContract ────────────────────────────────────────────────────────────
 

@@ -19,10 +19,10 @@ from collections.abc import Sequence
 from enum import Enum
 from typing import ClassVar
 
-from tradeview.data.types import Timeframe
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.strategy.context import StrategyContext
-from tradeview.strategy.regime import RegimeDetector
+from tickforge.data.types import Timeframe
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.strategy.context import StrategyContext
+from tickforge.strategy.regime import RegimeDetector
 
 
 class MyRegime(Enum):

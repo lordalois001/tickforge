@@ -1,6 +1,6 @@
 # GUI Design System
 
-Visueller Stil und Design-Tokens für TradeView. **Verbindlich für jede neue GUI-Komponente.**
+Visueller Stil und Design-Tokens für TickForge. **Verbindlich für jede neue GUI-Komponente.**
 
 ## Design-Prinzipien
 
@@ -209,7 +209,7 @@ Immer mit Label dahinter, nicht nur Farbe (Accessibility).
 ## Code-Organisation
 
 ```
-src/tradeview/gui/theme/
+src/tickforge/gui/theme/
 ├── colors.py          # Color-Tokens als Dataclass
 ├── typography.py      # Font-Tokens
 ├── spacing.py
@@ -220,7 +220,7 @@ src/tradeview/gui/theme/
 
 Alle Komponenten importieren via:
 ```python
-from tradeview.gui.theme import colors, fonts, spacing
+from tickforge.gui.theme import colors, fonts, spacing
 ```
 
 Niemals hex-Codes direkt schreiben.

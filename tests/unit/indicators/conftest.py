@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from tradeview.data.types import Bar, Timeframe
+from tickforge.data.types import Bar, Timeframe
 
 
 def make_bars(
