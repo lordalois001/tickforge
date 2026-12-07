@@ -1,17 +1,17 @@
 # Strategy Configurations
 
-JSON-Files die Multi-Strategy-Setups beschreiben. Jede Configuration enthält:
-- einen `RegimeDetector` (mit Parametern)
-- eine Zuordnung "Regime → Strategie + Parameter"
-- ein Verhalten bei Regime-Wechsel
+JSON files that describe multi-strategy setups. Each configuration contains:
+- a `RegimeDetector` (with parameters)
+- a mapping "regime → strategy + parameters"
+- a behaviour on regime change
 
-Configurations werden im GUI per Klick erstellt (`Configurations`-Tab), in der
-DB persistiert und als JSON exportiert. Die Files hier sind Built-in-Beispiele
-und Templates die beim ersten App-Start importiert werden.
+Configurations are created by click in the GUI (`Configurations` tab), persisted in the
+DB and exported as JSON. The files here are built-in examples and templates that are
+imported on the first app start.
 
 ## Format
 
-Siehe `trend_or_range.json` als Referenz. Schema:
+See `trend_or_range.json` for reference. Schema:
 
 ```json
 {
@@ -32,6 +32,6 @@ Siehe `trend_or_range.json` als Referenz. Schema:
 }
 ```
 
-## Doku
+## Docs
 
-Vollständige Anleitung: [`docs/configurations.md`](../docs/configurations.md)
+Full guide: [`docs/configurations.md`](../docs/configurations.md)
