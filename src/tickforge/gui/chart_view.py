@@ -158,8 +158,16 @@ class ChartView(QWidget):
         self._bridge.push_enter_trade_replay_mode(trade)
 
     def exit_trade_replay_mode(self) -> None:
-        if not self._trade_replay_active:
-            return
+        """Tear down trade-replay visuals.
+
+        Idempotent: safe to call when not in replay mode (the bridge
+        just resends harmless clear commands). The data restore — re-
+        pushing the user's pre-replay primary-TF bars — lives in
+        :meth:`MainWindow._on_exit_trade_replay_requested` because
+        Python owns the source-of-truth list; an earlier attempt to do
+        it inside the JS layer via ``candleSeries.data()`` snapshots
+        silently dropped on restore.
+        """
         self._trade_replay_active = False
         self._bridge.push_exit_trade_replay_mode()
 
@@ -176,16 +184,22 @@ class ChartView(QWidget):
     ) -> None:
         """Per-tick chart refresh during a Trade-Replay animation.
 
-        The closed bars stay where ``set_data`` put them on enter; we
-        only need to push the in-progress forming bar each tick.
-        Lightweight-charts' ``candleSeries.update`` either appends or
-        updates-in-place based on whether the ``time`` matches an
-        existing bar — exactly the semantics we need for a bar that
-        grows over its bucket.
+        We push the closed bars + the in-progress forming bar (if any)
+        as a single setData payload. Earlier versions only pushed the
+        forming bar via ``update()``, which raised lightweight-charts'
+        "Cannot update oldest data" when the forming bar's time fell
+        inside the chart's pre-replay data range (typical case: a
+        backtest of a month with the trade somewhere in the middle).
+        setData side-steps the ordering check entirely; volumes/symbol
+        come along for free, and JS restores the pre-replay data on
+        ``exit_trade_replay_mode``.
         """
-        if forming_bar is None:
+        bars = list(closed_higher_tf_bars)
+        if forming_bar is not None:
+            bars.append(forming_bar)
+        if not bars:
             return
-        self._bridge.push_forming_bar(forming_bar)
+        self._bridge.push_replay_candles(bars)
 
     def set_replay_view_range(
         self,
@@ -195,13 +209,18 @@ class ChartView(QWidget):
         y_min: float,
         y_max: float,
     ) -> None:
-        """No-op on the lightweight-charts backend.
+        """Pin the chart's visible time range to the trade window.
 
-        The native renderer fits the visible Y range to the X slice
-        automatically, and pinning the X range mid-animation makes the
-        chart feel sticky compared to TradingView's default behaviour.
-        Kept as a method so the calling code in MainWindow doesn't
-        need a feature flag.
+        Without this, on a 1-month backtest the trade-replay surface
+        (SL/TP price lines, entry/exit markers, forming-bar animation)
+        lands on a single pixel in the middle of the unrelated chart
+        view — the visible signal looks like the bug "trade replay
+        does nothing". Pinning the X range to the trade window zooms
+        in so the user can actually see the replay happen.
+
+        Y range argument is ignored: lightweight-charts auto-fits Y
+        from the visible X slice, including price lines, which is the
+        right behaviour for our use-case.
         """
-        # Intentionally unimplemented: lightweight-charts handles this.
-        del x_min, x_max, y_min, y_max
+        del y_min, y_max  # lightweight-charts handles Y from visible X.
+        self._bridge.push_set_replay_view_range(int(x_min.timestamp()), int(x_max.timestamp()))
