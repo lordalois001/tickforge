@@ -119,6 +119,7 @@ class TradeListView(QWidget):
         h.setSectionResizeMode(_PLAY_COL, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)  # #
         h.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)  # Qty
+        h.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)  # Entry time
         self._table.cellClicked.connect(self._on_cell_clicked)
         outer.addWidget(self._table, 1)
 

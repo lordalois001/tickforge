@@ -583,6 +583,7 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 | Datum | Phase | Was passiert |
 |---|---|---|
+| 2026-12-07 | futures-import + ui | `tickforge ingest futures` (Minutenbars als je eine Zeile in `bars_1s` — Abweichung von der 1s-Invariante, vom User so gewählt; Front-Month nach Vortagesvolumen, nicht back-adjusted; BTC 2025 fehlt in den Quellen). GUI aufgeräumt: eine Backtest-Leiste rechts, Tabs Results/Optimizer, Datumsbereich aus den Daten. Test sperrt Datendateien im Repo. **Offen:** Chart springt nach dem Run nicht zum Backtest-Zeitraum. |
 | 2026-12-07 | #39-übernahme | GUI-Teile aus PR #39 portiert (Optimizer-Validierung/Defaults, Sortierung + CSV, Backtest-ETA, Trade-Replay-Zoom). Engine-Perf und resume.md bewusst nicht. Tabellen-Sortierung nach Wert statt Text gefixt. **Offen:** Chart-Replay nicht visuell geprüft; Ergebnis-Tabelle bei 12 Parametern sehr niedrig. |
 | 2026-12-07 | dependabot | 85 Warnungen: betroffene Pakete in `uv.lock` auf gepatchte Versionen gehoben (nur Lockfile). 945 + 9 langsame Tests grün. |
 | 2026-12-07 | perf-job-hänger | Perf-CI blieb im ersten Pool-Test hängen (Linux `fork` bei multi-threaded Parent). Optimizer-Pool nutzt jetzt immer `spawn`; Perf-Job hat `timeout-minutes: 15`. Nachweis ist der Perf-Job des PR. |

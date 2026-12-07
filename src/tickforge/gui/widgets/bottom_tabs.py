@@ -1,8 +1,6 @@
 """Bottom tab strip under the chart-and-volume area.
 
-A `QTabWidget` with five tabs — Strategy Tester, Regime Detector,
-Trading, Logs, Output — each currently showing a centered "Coming in
-Phase X" label. The tabs themselves and the active-tab accent
+A `QTabWidget` with the tabs Results and Optimizer. The tabs themselves and the active-tab accent
 underline live in the global stylesheet (`QTabBar::tab:selected`).
 
 This Phase-4-UI commit ships *only* the structure; real tab contents
@@ -29,12 +27,8 @@ __all__ = ["BottomTabs"]
 # Tuple drives both visible order and the phase-name hint shown
 # inside each empty tab body.
 _TABS: tuple[tuple[str, str], ...] = (
-    ("Strategy Tester", "Phase 5"),
-    ("Optimizer", "Phase 5b"),
-    ("Regime Detector", "Phase 5d"),
-    ("Trading", "Phase 7"),
-    ("Logs", "Phase 5"),
-    ("Output", "Phase 5"),
+    ("Results", "a later release"),
+    ("Optimizer", "a later release"),
 )
 
 
