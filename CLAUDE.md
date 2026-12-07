@@ -7,8 +7,8 @@ Diese Datei wird von Claude Code automatisch gelesen. Sie definiert die Spielreg
 **TickForge** ist eine Python-basierte Backtesting-Plattform mit:
 - Desktop-GUI (PySide6 + pyqtgraph)
 - Backtest-Engine mit sekundengenauer Simulation
-- Live-Trading über ProjectX/TopstepX-API
-- Daten aus MT5, ProjectX oder CSV, gespeichert in TimescaleDB
+- Daten aus CSV oder Dukascopy-Parquet, gespeichert in TimescaleDB
+- Geplant: Live-Trading über ProjectX/TopstepX-API, MT5 als Datenquelle
 - Replay-Modus für Backtest-Trades
 
 Aktuelle Phase: **siehe `docs/roadmap.md`**

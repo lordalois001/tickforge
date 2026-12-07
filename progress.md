@@ -583,6 +583,7 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 | Datum | Phase | Was passiert |
 |---|---|---|
+| 2026-12-07 | public + härtung | Repo ist öffentlich. Ruleset `main schützen` (PR-Pflicht, Lint + Tests als Pflicht-Checks, kein Force-Push/Löschen), Fork-Workflows nur nach Freigabe, Secret-Scanning + Push-Protection an. SL/TP schrumpfen bei Teilschließung (Engine 1.2.0). Direkte Pushes auf `main` sind jetzt technisch gesperrt. |
 | 2026-12-07 | backtest-fixes + rename | PR #40: Sharpe/Sortino/Calmar aus Tagesrenditen, SL/TP-Storno bei Flat/Reversal, keine Slippage auf Limits, Stop-Limit-Trigger, Netto-Trade-Statistik, Kosten in GUI + Cache-Key, AsiaFakeout-Sessionzeit, Engine 1.1.0. Projekt in `tickforge` umbenannt. CI läuft wieder (Lint + Tests grün). **Offen:** bei Teilschließung behalten SL/TP die volle Größe; GUI nicht manuell geprüft (Kosten-Eingaben ohne Screenshot); PRs #31/#39 basieren auf dem alten Paketnamen. |
 | 2026-05-19 | 0 + 1a | Repo gebootstrapt, Settings + Alembic + 5 Migrations + Integration-Tests, PR #1 grün gemergt |
 | 2026-05-19 | 1-prep | CLAUDE.md mit Architektur-Invarianten verdichtet (Datentypen, Symbol-Naming, Volumen-Semantik, Tick-Aggregation, Dukascopy-Schema, Testing- + CLI-Konventionen). Disziplin-Regeln gegen Direkt-Push auf main. |

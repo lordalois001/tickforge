@@ -112,7 +112,8 @@ same bar, the limit remains pending.
 Slippage applies to market and stop orders only; limit and stop-limit orders
 never fill worse than their limit. When a fill flattens or reverses the
 position, the stop-loss and take-profit orders of the closed position are
-cancelled. Sharpe, Sortino and Calmar are computed from daily returns.
+cancelled. A partial close shrinks them to the remaining size, oldest
+bracket first. Sharpe, Sortino and Calmar are computed from daily returns.
 
 ## Bracket orders (entry + stop-loss + take-profit)
 
