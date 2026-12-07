@@ -9,7 +9,7 @@ would otherwise be the canary).
 The relevant invariants are:
 
 1. The conftest sets ``DB_NAME`` (or its test-suffixed override) before
-   importing ``tradeview.config``.
+   importing ``tickforge.config``.
 2. The conftest defines an ``_assert_test_db`` function that hard-fails
    when the resolved DB name does not end with ``_test``.
 
@@ -26,16 +26,16 @@ CONFTEST = Path(__file__).resolve().parents[1] / "integration" / "conftest.py"
 
 
 def test_conftest_overrides_db_name_before_settings_import() -> None:
-    """The `DB_NAME = tradeview_test` env-var override must be set
-    *before* `from tradeview.config import get_settings` runs — pydantic
+    """The `DB_NAME = tickforge_test` env-var override must be set
+    *before* `from tickforge.config import get_settings` runs — pydantic
     Settings is evaluated at import time, so the order is load-bearing."""
     text = CONFTEST.read_text(encoding="utf-8")
     set_idx = text.find('os.environ["DB_NAME"]')
-    import_idx = text.find("from tradeview.config")
+    import_idx = text.find("from tickforge.config")
     assert set_idx != -1, "DB_NAME override missing"
-    assert import_idx != -1, "tradeview.config import missing"
+    assert import_idx != -1, "tickforge.config import missing"
     assert set_idx < import_idx, (
-        "DB_NAME override must run BEFORE tradeview.config is imported "
+        "DB_NAME override must run BEFORE tickforge.config is imported "
         "(pydantic Settings is evaluated at import time)"
     )
 

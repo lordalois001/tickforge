@@ -6,12 +6,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.gui.replay.controller import ReplayController, ReplaySpeed
-from tradeview.gui.widgets.replay_controls import ReplayControls
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.gui.replay.controller import ReplayController, ReplaySpeed
+from tickforge.gui.widgets.replay_controls import ReplayControls
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

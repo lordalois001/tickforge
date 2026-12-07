@@ -1,5 +1,5 @@
-"""Tests for `tradeview.strategy.base.Strategy` ABC and
-`tradeview.strategy.context.BacktestContext`.
+"""Tests for `tickforge.strategy.base.Strategy` ABC and
+`tickforge.strategy.context.BacktestContext`.
 
 Look-ahead prevention has its own dedicated integration test file once the
 engine is wired (`tests/integration/test_lookahead.py`). Here we cover the
@@ -14,11 +14,11 @@ from datetime import UTC, datetime, timedelta
 import polars as pl
 import pytest
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.backtest.types import Fill, OrderSide, OrderType
-from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
-from tradeview.strategy.context import BacktestContext, StrategyContext
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.backtest.types import Fill, OrderSide, OrderType
+from tickforge.data.types import BAR_SCHEMA, Bar, Timeframe
+from tickforge.strategy.context import BacktestContext, StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.sources.csv.CSVSource`."""
+"""Tests for `tickforge.data.sources.csv.CSVSource`."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from tradeview.data.sources.base import DataSource
-from tradeview.data.sources.csv import CSVSource
-from tradeview.data.types import TICK_SCHEMA
-from tradeview.exceptions import DataSourceError
+from tickforge.data.sources.base import DataSource
+from tickforge.data.sources.csv import CSVSource
+from tickforge.data.types import TICK_SCHEMA
+from tickforge.exceptions import DataSourceError
 
 pytestmark = pytest.mark.asyncio
 

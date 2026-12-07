@@ -1,6 +1,6 @@
 # Plugin-System: Strategien & Detektoren
 
-TradeView lädt Strategien und Regime-Detektoren als **eigene Python-Files**
+TickForge lädt Strategien und Regime-Detektoren als **eigene Python-Files**
 zur Laufzeit aus zwei Verzeichnissen. Die GUI listet alle gefundenen
 Klassen in Dropdown-Menüs auf — neue hinzufügen heißt: File ablegen, fertig.
 
@@ -10,12 +10,12 @@ Klassen in Dropdown-Menüs auf — neue hinzufügen heißt: File ablegen, fertig
 <repo>/strategies/              ← versioniert mit dem Repo (Beispiele, Built-ins)
 <repo>/detectors/               ← versioniert mit dem Repo (Beispiele, Built-ins)
 
-~/.tradeview/strategies/        ← User-Verzeichnis, NICHT im Repo
-~/.tradeview/detectors/         ← User-Verzeichnis, NICHT im Repo
+~/.tickforge/strategies/        ← User-Verzeichnis, NICHT im Repo
+~/.tickforge/detectors/         ← User-Verzeichnis, NICHT im Repo
 ```
 
 Beide werden gescannt. Das User-Verzeichnis ist konfigurierbar via Settings
-oder `TRADEVIEW_USER_DIR` Env-Variable.
+oder `TICKFORGE_USER_DIR` Env-Variable.
 
 **Warum zwei Pfade?**
 - Repo-Pfad: Standard-Implementierungen, Beispiele, Things du teilen würdest
@@ -29,7 +29,7 @@ snake_case der Klasse erleichtert Discovery.
 
 ```python
 # strategies/sma_crossover.py
-from tradeview.strategy import Strategy
+from tickforge.strategy import Strategy
 
 class SmaCrossover(Strategy):
     name = "SMA Crossover"           # Display-Name in der GUI
@@ -108,7 +108,7 @@ kann ihren Detector als Class-Attribute fest verbacken:
 
 ```python
 # strategies/trend_strategy.py
-from tradeview.strategy import Strategy
+from tickforge.strategy import Strategy
 from detectors.adx_trend import AdxTrendDetector
 
 class TrendStrategy(Strategy):

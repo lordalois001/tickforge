@@ -1,6 +1,6 @@
 """Alembic environment.
 
-Runs migrations against the URL from `tradeview.config.Settings` (env / `.env`).
+Runs migrations against the URL from `tickforge.config.Settings` (env / `.env`).
 We use the sync psycopg URL because Alembic's own migration scripts are sync —
 the application code uses asyncpg, but DDL through Alembic stays sync for
 simplicity. CAGGs / hypertables need autocommit at the connection level, so
@@ -14,7 +14,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from tradeview.config import get_settings
+from tickforge.config import get_settings
 
 config = context.config
 

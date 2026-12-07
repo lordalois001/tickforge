@@ -1,6 +1,6 @@
-# TradeView
+# TickForge
 
-Ein Python-basierter TradingView-Clone mit Backtest-Engine, Live-Trading und 1-Sekunden-genauem Replay.
+Eine Python-Plattform für Backtests mit 1-Sekunden-genauem Replay und Parameter-Optimizer.
 
 ## Features
 
@@ -52,8 +52,8 @@ Die GUI lädt automatisch alle gefundenen Klassen in Dropdown-Menüs.
 
 ```bash
 # Repo klonen
-git clone git@github.com:USER/tradeview.git
-cd tradeview
+git clone git@github.com:USER/tickforge.git
+cd tickforge
 
 # Python-Env + Dependencies
 uv sync
@@ -78,13 +78,13 @@ uv run pytest
 ### App starten
 
 ```bash
-uv run tradeview
+uv run tickforge
 ```
 
 ## Projektstruktur
 
 ```
-src/tradeview/
+src/tickforge/
 ├── data/           # Daten-Layer: Sources, Storage, Aggregation
 ├── backtest/       # Backtest-Engine + Replay
 ├── strategy/       # Strategy-API + Regime Detection + Switcher

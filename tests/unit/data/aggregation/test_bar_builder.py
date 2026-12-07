@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.aggregation.bar_builder.BarBuilder`.
+"""Tests for `tickforge.data.aggregation.bar_builder.BarBuilder`.
 
 Property + snapshot + equivalence coverage per CLAUDE.md → Architektur-
 Invarianten:
@@ -22,9 +22,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.data.aggregation.bar_builder import BarBuilder
-from tradeview.data.aggregation.tick_aggregator import TickAggregator
-from tradeview.data.types import BAR_SCHEMA, TICK_SCHEMA, Bar, Tick, Timeframe
+from tickforge.data.aggregation.bar_builder import BarBuilder
+from tickforge.data.aggregation.tick_aggregator import TickAggregator
+from tickforge.data.types import BAR_SCHEMA, TICK_SCHEMA, Bar, Tick, Timeframe
 
 # ─── helpers ─────────────────────────────────────────────────────────────────
 

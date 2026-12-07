@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 import polars as pl
 import pytest
 
-from tradeview.backtest.types import Fill, OrderSide, Trade
-from tradeview.gui.widgets.metrics_view import MetricsView
-from tradeview.gui.widgets.order_book import OrderBookStub
-from tradeview.gui.widgets.trade_list import TradeFilter, TradeListView
+from tickforge.backtest.types import Fill, OrderSide, Trade
+from tickforge.gui.widgets.metrics_view import MetricsView
+from tickforge.gui.widgets.order_book import OrderBookStub
+from tickforge.gui.widgets.trade_list import TradeFilter, TradeListView
 
 
 def _t(s: int = 0) -> datetime:

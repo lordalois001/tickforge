@@ -10,7 +10,7 @@ Light end-to-end validation for the Phase-3 PR (`feat(strategy)!: Phase 3 — St
 | `p3_error_handling.py` | Do the three documented invariants (declared timeframe, mandatory `version`, non-empty `timeframes`) raise with helpful messages? |
 | `p3_perf_quick.py` | Are SMA(20) and RSI(14) on 100k bars within budget, and is the batch path in the same ballpark as the incremental path? |
 
-Data: NQ_100 ticks from Dukascopy, 2024-02-01..2024-05-01 (UTC), ingested via `tradeview ingest dukascopy` → 3 769 712 1s bars, 16 761 M5 bars in the `bars_5m` CAGG.
+Data: NQ_100 ticks from Dukascopy, 2024-02-01..2024-05-01 (UTC), ingested via `tickforge ingest dukascopy` → 3 769 712 1s bars, 16 761 M5 bars in the `bars_5m` CAGG.
 
 Reproduce: see the "Reproduce" section at the end of this file.
 
@@ -143,7 +143,7 @@ Batch is slightly faster than incremental (less Python attribute lookup overhead
 | Error handling | ✅ all three negative paths raise with clear messages |
 | Performance | ✅ comfortably under budget |
 
-**Recommendation: Phase 3 is mergeable.** The two BB/ATR divergences are definitional choices (sample-vs-population stdev, Wilder seed inclusion of bar 0) shared with established TA libraries; both are documented in this file and traceable to specific lines in `src/tradeview/indicators/volatility.py`. The unit-test snapshots remain the contractual ground truth for our implementation. Anyone needing TA-Lib-bit-identical output can swap the formulae per the notes above without engine changes.
+**Recommendation: Phase 3 is mergeable.** The two BB/ATR divergences are definitional choices (sample-vs-population stdev, Wilder seed inclusion of bar 0) shared with established TA libraries; both are documented in this file and traceable to specific lines in `src/tickforge/indicators/volatility.py`. The unit-test snapshots remain the contractual ground truth for our implementation. Anyone needing TA-Lib-bit-identical output can swap the formulae per the notes above without engine changes.
 
 ---
 
@@ -153,7 +153,7 @@ Batch is slightly faster than incremental (less Python attribute lookup overhead
 # One-time DB setup (re-uses existing Phase-2 ingestion pipeline)
 docker compose up -d timescaledb
 uv run alembic upgrade head
-uv run tradeview symbols add NQ_100 \
+uv run tickforge symbols add NQ_100 \
   --asset-class future --tick-size 0.25 --tick-value 5 \
   --description "Nasdaq-100 Index (Dukascopy)"
 
@@ -165,15 +165,15 @@ mkdir -p /tmp/p3_dukascopy/NQ_100
 ln -sf "$PWD"/data/dukascopy/*.parquet /tmp/p3_dukascopy/NQ_100/
 
 # 3-month ingest (~2 minutes on a Mac mini)
-uv run tradeview ingest dukascopy --symbol NQ_100 \
+uv run tickforge ingest dukascopy --symbol NQ_100 \
   --path /tmp/p3_dukascopy --since 2024-02-01 --until 2024-05-01
 
 # Refresh CAGGs — each in its own session.
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
   -c "CALL refresh_continuous_aggregate('bars_1m','2024-01-01'::timestamptz,'2024-05-15'::timestamptz);"
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
   -c "CALL refresh_continuous_aggregate('bars_5m','2024-01-01'::timestamptz,'2024-05-15'::timestamptz);"
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
   -c "CALL refresh_continuous_aggregate('bars_15m','2024-01-01'::timestamptz,'2024-05-15'::timestamptz);"
 
 # Run the five scripts

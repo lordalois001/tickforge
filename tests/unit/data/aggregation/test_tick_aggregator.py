@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.aggregation.tick_aggregator.TickAggregator`.
+"""Tests for `tickforge.data.aggregation.tick_aggregator.TickAggregator`.
 
 Property-based + snapshot + NULL-propagation coverage. Per CLAUDE.md →
 Architektur-Invarianten:
@@ -24,8 +24,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.data.aggregation.tick_aggregator import TickAggregator
-from tradeview.data.types import BAR_SCHEMA, TICK_SCHEMA, Bar, Tick, Timeframe
+from tickforge.data.aggregation.tick_aggregator import TickAggregator
+from tickforge.data.types import BAR_SCHEMA, TICK_SCHEMA, Bar, Tick, Timeframe
 
 # ─── helpers ─────────────────────────────────────────────────────────────────
 

@@ -26,17 +26,17 @@ from typing import Any
 from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtWidgets import QApplication
 
-from tradeview.data.types import Bar, Timeframe
-from tradeview.gui.widgets.optimizer_tab import (
+from tickforge.data.types import Bar, Timeframe
+from tickforge.gui.widgets.optimizer_tab import (
     OptimizerMethod,
     OptimizerRunRequest,
     OptimizerTab,
     OptimizerTabState,
 )
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.optimization.trial import Trial
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.optimization.trial import Trial
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _SmaCrossover(Strategy):

@@ -1,11 +1,11 @@
-"""Tests for `tradeview.config` Settings module."""
+"""Tests for `tickforge.config` Settings module."""
 
 from __future__ import annotations
 
 import pytest
 from pydantic import SecretStr
 
-from tradeview.config import (
+from tickforge.config import (
     DatabaseSettings,
     Environment,
     LogLevel,
@@ -44,8 +44,8 @@ def test_database_defaults_match_docker_compose_example(
     db = DatabaseSettings(_env_file=None)  # type: ignore[call-arg]
     assert db.host == "localhost"
     assert db.port == 5432
-    assert db.name == "tradeview"
-    assert db.user == "tradeview"
+    assert db.name == "tickforge"
+    assert db.user == "tickforge"
     assert db.password.get_secret_value() == "changeme"
 
 
@@ -106,10 +106,10 @@ def test_password_does_not_leak_in_repr() -> None:
     assert "supersecret" not in repr(db)
 
 
-def test_optuna_dir_default_is_under_tradeview_home() -> None:
+def test_optuna_dir_default_is_under_tickforge_home() -> None:
     """Plan adjustment: per-run Optuna SQLite files live under
-    ``~/.tradeview/optuna/`` so multiple parallel studies are
+    ``~/.tickforge/optuna/`` so multiple parallel studies are
     addressable and the dashboard subprocess can find them."""
     s = Settings(_env_file=None)  # type: ignore[call-arg]
     assert s.optuna_dir.name == "optuna"
-    assert s.optuna_dir.parent.name == ".tradeview"
+    assert s.optuna_dir.parent.name == ".tickforge"

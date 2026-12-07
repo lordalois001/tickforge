@@ -1,11 +1,11 @@
 services:
   timescaledb:
     image: timescale/timescaledb:latest-pg16
-    container_name: tradeview-timescaledb
+    container_name: tickforge-timescaledb
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:-tradeview}
-      POSTGRES_USER: ${DB_USER:-tradeview}
+      POSTGRES_DB: ${DB_NAME:-tickforge}
+      POSTGRES_USER: ${DB_USER:-tickforge}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
     ports:
       - "${DB_PORT:-5432}:5432"
@@ -13,7 +13,7 @@ services:
       - timescale_data:/var/lib/postgresql/data
       - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tradeview}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tickforge}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -29,11 +29,11 @@ services:
   # Optional: pgAdmin für DB-Inspection
   pgadmin:
     image: dpage/pgadmin4:latest
-    container_name: tradeview-pgadmin
+    container_name: tickforge-pgadmin
     restart: unless-stopped
     profiles: ["tools"]  # nur mit --profile tools starten
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@tradeview.local
+      PGADMIN_DEFAULT_EMAIL: admin@tickforge.local
       PGADMIN_DEFAULT_PASSWORD: admin
       PGADMIN_CONFIG_SERVER_MODE: "False"
     ports:

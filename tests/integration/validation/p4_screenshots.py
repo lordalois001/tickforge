@@ -29,12 +29,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QApplication
 
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Timeframe
-from tradeview.discovery.registry import DiscoveryResult
-from tradeview.gui.app import bootstrap
-from tradeview.gui.main_window import MainWindow
-from tradeview.strategy.base import Strategy
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Timeframe
+from tickforge.discovery.registry import DiscoveryResult
+from tickforge.gui.app import bootstrap
+from tickforge.gui.main_window import MainWindow
+from tickforge.strategy.base import Strategy
 
 SYMBOL = "NQ_100"
 TF = Timeframe.M5

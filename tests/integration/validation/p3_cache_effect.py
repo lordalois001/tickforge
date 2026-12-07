@@ -15,11 +15,11 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.indicators.base import Indicator
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.indicators.base import Indicator
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 # Counter shared with the strategy; we increment it from a monkey-patched
 # `update` on the *first* SMA instance the cache hands out.

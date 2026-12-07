@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from tradeview.optimization.optimizer import (
+from tickforge.optimization.optimizer import (
     BayesianOptimizer,
     GridSearchOptimizer,
     RandomSearchOptimizer,
 )
-from tradeview.optimization.params import IntParam
-from tradeview.optimization.search_space import IntRange, SearchSpace
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.optimization.params import IntParam
+from tickforge.optimization.search_space import IntRange, SearchSpace
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 class _S(Strategy):

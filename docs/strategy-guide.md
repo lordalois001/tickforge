@@ -1,6 +1,6 @@
 # Strategy Authoring Guide
 
-Komplette Anleitung wie du Trading-Strategien für TradeView schreibst.
+Komplette Anleitung wie du Trading-Strategien für TickForge schreibst.
 
 ## Inhalt
 
@@ -24,15 +24,15 @@ Komplette Anleitung wie du Trading-Strategien für TradeView schreibst.
 
 ## Quickstart
 
-Strategien leben in `src/tradeview/strategies/` (eigenes Verzeichnis,
-nicht im Core-Package `tradeview.strategy`).
+Strategien leben in `src/tickforge/strategies/` (eigenes Verzeichnis,
+nicht im Core-Package `tickforge.strategy`).
 
 Minimalbeispiel — eine SMA-Crossover-Strategie:
 
 ```python
-# src/tradeview/strategies/sma_crossover.py
-from tradeview.strategy import Strategy, StrategyContext
-from tradeview.optimization.params import IntParam
+# src/tickforge/strategies/sma_crossover.py
+from tickforge.strategy import Strategy, StrategyContext
+from tickforge.optimization.params import IntParam
 
 
 class SmaCrossover(Strategy):
@@ -304,7 +304,7 @@ Parameter werden als Class-Level-Attribute deklariert. Sie sind:
 - Persistiert mit jedem Backtest-Result
 
 ```python
-from tradeview.optimization.params import IntParam, FloatParam, CategoricalParam
+from tickforge.optimization.params import IntParam, FloatParam, CategoricalParam
 
 class MyStrategy(Strategy):
     # Integer in Range
@@ -372,7 +372,7 @@ def on_bar(self, ctx):
 ## Order-Typen
 
 ```python
-from tradeview.broker import OrderType
+from tickforge.broker import OrderType
 
 # Market — sofortige Ausführung zum nächsten Preis
 ctx.buy(qty=1, order_type=OrderType.MARKET)
@@ -485,11 +485,11 @@ Nur primitive JSON-serialisierbare Werte. Wird nach jedem `on_bar` committed.
 
 ## Custom Indikatoren
 
-Eigene Indikatoren in `src/tradeview/strategies/indicators/`:
+Eigene Indikatoren in `src/tickforge/strategies/indicators/`:
 
 ```python
-# src/tradeview/strategies/indicators/my_oscillator.py
-from tradeview.indicators import Indicator
+# src/tickforge/strategies/indicators/my_oscillator.py
+from tickforge.indicators import Indicator
 import numpy as np
 
 class MyOscillator(Indicator):
@@ -518,7 +518,7 @@ class MyOscillator(Indicator):
 Nutzung:
 
 ```python
-from tradeview.strategies.indicators.my_oscillator import MyOscillator
+from tickforge.strategies.indicators.my_oscillator import MyOscillator
 
 class MyStrategy(Strategy):
     def on_start(self, ctx):
@@ -548,7 +548,7 @@ def _rolling_zscore(values: np.ndarray, period: int) -> float:
 ## Regime Detectors
 
 Regime-Detection ist ein **eigenes Konzept**, kein Bestandteil einer
-Strategie. Detektoren leben in `src/tradeview/strategies/regimes/`.
+Strategie. Detektoren leben in `src/tickforge/strategies/regimes/`.
 
 **Wichtig: jeder Detector definiert sein eigenes Regime-Vokabular.** Es gibt
 keine globalen Regime-Labels. Was Sinn macht hängt davon ab, was der Detector
@@ -572,7 +572,7 @@ Assignment-Tabelle in Configurations dynamisch zu bauen — siehe
 
 ```python
 from enum import Enum
-from tradeview.strategy import RegimeDetector
+from tickforge.strategy import RegimeDetector
 
 class TrendRegime(Enum):
     TREND_UP = "trend_up"
@@ -632,7 +632,7 @@ n Sub-Strategien hält. Selbst implementiert er das `Strategy`-Interface —
 nach außen ist's also eine ganz normale Strategie.
 
 ```python
-from tradeview.strategy import StrategySwitcher
+from tickforge.strategy import StrategySwitcher
 
 # Sub-Strategien individuell konfigurieren
 trend_strat = TrendFollowing(fast=10, slow=30)
@@ -683,8 +683,8 @@ Das spart Größenordnungen an Optimizer-Aufwand vs. "alles in einem
 
 ```python
 # tests/strategies/test_sma_crossover.py
-from tradeview.testing import StrategyHarness
-from tradeview.strategies.sma_crossover import SmaCrossover
+from tickforge.testing import StrategyHarness
+from tickforge.strategies.sma_crossover import SmaCrossover
 import polars as pl
 
 def test_buys_on_cross_up():
@@ -737,7 +737,7 @@ hat, ist sie auto-optimierbar:
 
 ```python
 # Via Python
-from tradeview.optimization import BayesianOptimizer, SharpeRatio
+from tickforge.optimization import BayesianOptimizer, SharpeRatio
 
 optimizer = BayesianOptimizer(
     strategy_cls=MyStrategy,
@@ -812,10 +812,10 @@ Class-Variable wird zwischen Instanzen geteilt.
 ## Vollständiges Beispiel: ATR-basierter Trend-Follower mit Bracket
 
 ```python
-# src/tradeview/strategies/atr_trend.py
-from tradeview.strategy import Strategy, StrategyContext
-from tradeview.optimization.params import IntParam, FloatParam, CategoricalParam
-from tradeview.broker import OrderType
+# src/tickforge/strategies/atr_trend.py
+from tickforge.strategy import Strategy, StrategyContext
+from tickforge.optimization.params import IntParam, FloatParam, CategoricalParam
+from tickforge.broker import OrderType
 
 
 class AtrTrend(Strategy):
@@ -888,4 +888,4 @@ class AtrTrend(Strategy):
 - [`docs/optimization-and-analysis.md`](./optimization-and-analysis.md) — Optimizer + Robustness-Analyse
 - [`docs/ml-subsystem.md`](./ml-subsystem.md) — ML-Modelle für Regime/Strategy (HMM, sklearn, PyTorch, river)
 - [`docs/roadmap.md`](./roadmap.md) — was wann gebaut wird
-- `src/tradeview/strategies/` — Beispiel-Strategien zum Lernen
+- `src/tickforge/strategies/` — Beispiel-Strategien zum Lernen

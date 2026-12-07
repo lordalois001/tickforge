@@ -1,24 +1,24 @@
-"""Tests for `tradeview.exceptions`."""
+"""Tests for `tickforge.exceptions`."""
 
 from __future__ import annotations
 
 import pytest
 
-from tradeview.exceptions import (
+from tickforge.exceptions import (
     DataSourceError,
     IngestionError,
     OptimizerError,
     OptimizerResumeError,
     StrategyContractError,
     SymbolNotFoundError,
-    TradeViewError,
+    TickForgeError,
 )
 
 
 def test_all_exceptions_share_base() -> None:
-    assert issubclass(DataSourceError, TradeViewError)
-    assert issubclass(IngestionError, TradeViewError)
-    assert issubclass(SymbolNotFoundError, TradeViewError)
+    assert issubclass(DataSourceError, TickForgeError)
+    assert issubclass(IngestionError, TickForgeError)
+    assert issubclass(SymbolNotFoundError, TickForgeError)
 
 
 def test_symbol_not_found_message_shows_actionable_command() -> None:
@@ -27,7 +27,7 @@ def test_symbol_not_found_message_shows_actionable_command() -> None:
     # Must contain the canonical name, the command to run, and placeholders
     # for the required flags so the user can copy-paste.
     assert "NQ_100" in msg
-    assert "tradeview symbols add NQ_100" in msg
+    assert "tickforge symbols add NQ_100" in msg
     assert "--asset-class" in msg
     assert "--tick-size" in msg
     assert "--tick-value" in msg
@@ -56,21 +56,21 @@ def test_symbol_not_found_stores_attributes_for_caller_inspection() -> None:
 
 
 def test_can_be_raised_and_caught_as_base() -> None:
-    with pytest.raises(TradeViewError):
+    with pytest.raises(TickForgeError):
         raise IngestionError("oops")
-    with pytest.raises(TradeViewError):
+    with pytest.raises(TickForgeError):
         raise DataSourceError("oops")
 
 
-def test_strategy_contract_error_is_tradeview_error() -> None:
-    assert issubclass(StrategyContractError, TradeViewError)
-    with pytest.raises(TradeViewError):
+def test_strategy_contract_error_is_tickforge_error() -> None:
+    assert issubclass(StrategyContractError, TickForgeError)
+    with pytest.raises(TickForgeError):
         raise StrategyContractError("bad strategy")
 
 
 def test_optimizer_resume_error_is_optimizer_error() -> None:
     assert issubclass(OptimizerResumeError, OptimizerError)
-    assert issubclass(OptimizerError, TradeViewError)
+    assert issubclass(OptimizerError, TickForgeError)
     with pytest.raises(OptimizerError):
         raise OptimizerResumeError(
             "Strategy MyStrategy version changed from 0.1.0 to 0.2.0 since last run."

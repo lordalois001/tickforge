@@ -1,4 +1,4 @@
-"""Tests for `tradeview.backtest.event_log`."""
+"""Tests for `tickforge.backtest.event_log`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from tradeview.backtest.event_log import (
+from tickforge.backtest.event_log import (
     Event,
     EventLog,
     EventLogFlushStrategy,

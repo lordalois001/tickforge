@@ -25,12 +25,12 @@ from datetime import UTC, datetime, timedelta
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.backtest.event_log import EventType
-from tradeview.backtest.types import OrderSide
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.backtest.event_log import EventType
+from tickforge.backtest.types import OrderSide
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _info() -> SymbolInfo:

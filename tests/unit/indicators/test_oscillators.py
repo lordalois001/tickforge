@@ -7,9 +7,9 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from tests.unit.indicators.conftest import make_bars
-from tradeview.data.types import Timeframe
-from tradeview.indicators.base import assert_batch_equals_incremental
-from tradeview.indicators.oscillators import MACD, RSI
+from tickforge.data.types import Timeframe
+from tickforge.indicators.base import assert_batch_equals_incremental
+from tickforge.indicators.oscillators import MACD, RSI
 
 # ─── RSI ────────────────────────────────────────────────────────────────────
 

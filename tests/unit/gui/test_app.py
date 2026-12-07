@@ -1,4 +1,4 @@
-"""Smoke tests for `tradeview.gui.app.bootstrap`.
+"""Smoke tests for `tickforge.gui.app.bootstrap`.
 
 We don't assert on the rendered look (that's what the validation
 screenshots in the PR are for). We just verify:
@@ -16,8 +16,8 @@ from __future__ import annotations
 import pyqtgraph as pg
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui.app import bootstrap
-from tradeview.gui.theme import colors
+from tickforge.gui.app import bootstrap
+from tickforge.gui.theme import colors
 
 
 def test_bootstrap_returns_themed_qapplication(qapp: QApplication) -> None:

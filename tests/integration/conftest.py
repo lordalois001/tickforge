@@ -1,7 +1,7 @@
 """Integration-test fixtures.
 
 **CRITICAL — production data safety**: this conftest forces a dedicated
-``tradeview_test`` database for the entire integration test session,
+``tickforge_test`` database for the entire integration test session,
 **before** any settings or repository code reads the environment. The
 previous version of this file ran ``alembic downgrade base`` against
 whatever ``DB_NAME`` happened to be configured — and the ``downgrade``
@@ -11,8 +11,8 @@ takes 30-60 minutes per incident.
 
 Hard rules now:
 
-1. ``DB_NAME`` is overridden to ``tradeview_test`` before
-   ``tradeview.config.get_settings()`` is ever called.
+1. ``DB_NAME`` is overridden to ``tickforge_test`` before
+   ``tickforge.config.get_settings()`` is ever called.
 2. The test database is created if missing (via a maintenance
    connection to the ``postgres`` system database with the same
    credentials).
@@ -40,19 +40,19 @@ from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-# ─── Step 1 — override DB_NAME before tradeview.config is imported ──────────
+# ─── Step 1 — override DB_NAME before tickforge.config is imported ──────────
 #
 # The settings module evaluates pydantic-settings classes at import time;
 # any later mutation of ``os.environ`` won't be picked up by an already-
 # imported Settings instance. Set the env var BEFORE the `from
-# tradeview.config import get_settings` line below.
+# tickforge.config import get_settings` line below.
 #
-# We accept an explicit override via TRADEVIEW_TEST_DB_NAME for CI setups
-# that want a different test DB name; default is `tradeview_test`.
-_TEST_DB_NAME = os.environ.setdefault("TRADEVIEW_TEST_DB_NAME", "tradeview_test")
+# We accept an explicit override via TICKFORGE_TEST_DB_NAME for CI setups
+# that want a different test DB name; default is `tickforge_test`.
+_TEST_DB_NAME = os.environ.setdefault("TICKFORGE_TEST_DB_NAME", "tickforge_test")
 os.environ["DB_NAME"] = _TEST_DB_NAME
 
-from tradeview.config import get_settings  # noqa: E402
+from tickforge.config import get_settings  # noqa: E402
 
 # Clear the lru_cache in case something already imported and cached it.
 with contextlib.suppress(AttributeError):
@@ -76,7 +76,7 @@ def _assert_test_db() -> None:
             f"REFUSING TO RUN integration tests against database {name!r} — "
             "the suite runs `alembic downgrade base` which drops the bars_1s "
             "hypertable. Set DB_NAME to a *_test database (e.g. "
-            "'tradeview_test') or override TRADEVIEW_TEST_DB_NAME."
+            "'tickforge_test') or override TICKFORGE_TEST_DB_NAME."
         )
         raise RuntimeError(msg)
 

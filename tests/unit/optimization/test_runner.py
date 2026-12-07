@@ -16,23 +16,23 @@ from typing import Any
 import polars as pl
 import pytest
 
-from tradeview.data.storage.optimizer_repository import OptimizerRunRecord
-from tradeview.data.types import BAR_SCHEMA, AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.exceptions import OptimizerResumeError
-from tradeview.optimization.objective import MetricObjective
-from tradeview.optimization.optimizer import GridSearchOptimizer
-from tradeview.optimization.params import IntParam
-from tradeview.optimization.runner import (
+from tickforge.data.storage.optimizer_repository import OptimizerRunRecord
+from tickforge.data.types import BAR_SCHEMA, AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.exceptions import OptimizerResumeError
+from tickforge.optimization.objective import MetricObjective
+from tickforge.optimization.optimizer import GridSearchOptimizer
+from tickforge.optimization.params import IntParam
+from tickforge.optimization.runner import (
     OptimizerRunner,
     RunOutcome,
     RunSpec,
     _is_better,
     _serialise_search_space,
 )
-from tradeview.optimization.search_space import IntRange, SearchSpace
-from tradeview.optimization.trial import Trial, compute_cache_key
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.optimization.search_space import IntRange, SearchSpace
+from tickforge.optimization.trial import Trial, compute_cache_key
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 # ─── stubs ──────────────────────────────────────────────────────────────────
 

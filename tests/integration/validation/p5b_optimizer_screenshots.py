@@ -28,17 +28,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEventLoop, QSize, QTimer
 from PySide6.QtWidgets import QApplication
 
-from tradeview.data.types import Bar, Timeframe
-from tradeview.gui.app import bootstrap
-from tradeview.gui.main_window import MainWindow
-from tradeview.gui.widgets.optimizer_tab import (
+from tickforge.data.types import Bar, Timeframe
+from tickforge.gui.app import bootstrap
+from tickforge.gui.main_window import MainWindow
+from tickforge.gui.widgets.optimizer_tab import (
     OptimizerMethod,
     OptimizerTabState,
 )
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.optimization.trial import Trial
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.optimization.trial import Trial
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 OUT_DIR = Path(__file__).resolve().parents[3] / "docs" / "phase-5b-screenshots"
 

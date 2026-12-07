@@ -2,7 +2,7 @@
 
 Fades failed breaks of the Asia-session range during the London session.
 Originally written for Forex (pip_size=0.0001) — ported to the real
-TradeView strategy API and made instrument-agnostic. The default
+TickForge strategy API and made instrument-agnostic. The default
 ``pip_size = 1.0`` is the NQ-point size; for MNQ/NQ use 1.0, for
 EUR_USD set it to 0.0001 from the GUI/optimizer.
 """
@@ -13,14 +13,14 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, ClassVar
 
-from tradeview.backtest.types import OrderSide
-from tradeview.data.types import Timeframe
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.types import OrderSide
+from tickforge.data.types import Timeframe
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 if TYPE_CHECKING:
-    from tradeview.data.types import Bar
+    from tickforge.data.types import Bar
 
 
 class AsiaFakeout(Strategy):

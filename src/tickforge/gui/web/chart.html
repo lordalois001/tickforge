@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TickForge Chart</title>
+  <style>
+    /* Theme colors are pushed in via the bridge's "init" command and
+       written into CSS custom properties; the defaults below are only
+       the pre-init fallback so the loading state matches the Qt theme
+       background. */
+    :root {
+      --bg-primary:   #0d1117;
+      --bg-elevated:  #161b22;
+      --text-primary: #e6edf3;
+      --text-muted:   #7d8590;
+      --grid:         #21262d;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
+                   system-ui, sans-serif;
+    }
+    #chart {
+      width: 100vw;
+      height: 100vh;
+    }
+    /* Empty-state overlay — shown via JS when the chart has no data. */
+    #empty-state {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 16px 24px;
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--grid);
+      border-radius: 4px;
+      color: var(--text-primary);
+      font-size: 14px;
+      max-width: 60%;
+      text-align: center;
+      display: none;
+      pointer-events: none;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="chart"></div>
+  <div id="empty-state"></div>
+  <!-- Qt-injected QWebChannel client. Available at this URL only when
+       the page is loaded inside a QWebEngineView with a channel set. -->
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script src="lightweight-charts.standalone.production.js"></script>
+  <script src="chart.js"></script>
+</body>
+</html>

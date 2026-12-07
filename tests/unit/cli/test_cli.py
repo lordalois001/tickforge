@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 import pytest
 from click.testing import CliRunner
 
-from tradeview import __version__
-from tradeview.cli import main
-from tradeview.cli.ingest import _parse_when
+from tickforge import __version__
+from tickforge.cli import main
+from tickforge.cli.ingest import _parse_when
 
 
 def test_main_has_expected_subcommands() -> None:

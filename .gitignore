@@ -30,7 +30,7 @@ htmlcov/
 
 # ─── Daten / Secrets ─────────────────────────────────────────────
 # NIEMALS Marktdaten, Credentials oder trainierte Modelle ins Repo!
-# Nur die top-level data/ und models/ Verzeichnisse — NICHT src/tradeview/data/
+# Nur die top-level data/ und models/ Verzeichnisse — NICHT src/tickforge/data/
 # oder tests/unit/data/, die enthalten Code.
 /data/
 !/data/.gitkeep

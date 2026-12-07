@@ -9,20 +9,20 @@ running these scripts is summarised in `docs/phase-2-validation.md`.
 ```bash
 docker compose up -d timescaledb
 uv run alembic upgrade head
-uv run tradeview symbols add NQ_100 \
+uv run tickforge symbols add NQ_100 \
     --asset-class future --tick-size 0.25 --tick-value 5 \
     --description "Nasdaq-100 Index (Dukascopy)"
-uv run tradeview ingest dukascopy \
+uv run tickforge ingest dukascopy \
     --symbol NQ_100 \
     --path ~/Downloads/dukascopy_data/data/dukascopy/NQ_100/ \
     --since 2024-01-02 --until 2024-07-02
 # Refresh CAGGs (each in its own session — refresh_continuous_aggregate
 # cannot run in a transaction block).
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
     -c "CALL refresh_continuous_aggregate('bars_1m','2024-01-01'::timestamptz,'2024-07-15'::timestamptz);"
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
     -c "CALL refresh_continuous_aggregate('bars_5m','2024-01-01'::timestamptz,'2024-07-15'::timestamptz);"
-docker exec tradeview-timescaledb psql -U tradeview -d tradeview \
+docker exec tickforge-timescaledb psql -U tickforge -d tickforge \
     -c "CALL refresh_continuous_aggregate('bars_15m','2024-01-01'::timestamptz,'2024-07-15'::timestamptz);"
 ```
 

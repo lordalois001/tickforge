@@ -1,4 +1,4 @@
-"""Smoke tests for `tradeview.backtest.engine.BacktestEngine.run_with_bars`.
+"""Smoke tests for `tickforge.backtest.engine.BacktestEngine.run_with_bars`.
 
 The thorough scenario coverage lives in
 `tests/integration/test_backtest_scenarios.py` (P2-9). Here we just verify
@@ -12,11 +12,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.backtest.engine import BacktestEngine, BacktestResult
-from tradeview.backtest.types import OrderSide
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine, BacktestResult
+from tickforge.backtest.types import OrderSide
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

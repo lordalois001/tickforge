@@ -1,4 +1,4 @@
-"""Tests for `tradeview.optimization.trial`."""
+"""Tests for `tickforge.optimization.trial`."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from tradeview.optimization.trial import Trial, compute_cache_key
+from tickforge.optimization.trial import Trial, compute_cache_key
 
 # ─── Trial dataclass ────────────────────────────────────────────────────────
 

@@ -1,10 +1,10 @@
-"""Tests for `tradeview.optimization.objective`."""
+"""Tests for `tickforge.optimization.objective`."""
 
 from __future__ import annotations
 
 import pytest
 
-from tradeview.optimization.objective import (
+from tickforge.optimization.objective import (
     CalmarObjective,
     MetricObjective,
     NegativeMaxDrawdownObjective,

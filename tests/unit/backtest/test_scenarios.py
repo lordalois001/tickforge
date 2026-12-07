@@ -19,13 +19,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.backtest.commission import PerContract
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.backtest.slippage import FixedTickSlippage
-from tradeview.backtest.types import OrderSide, OrderType
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.commission import PerContract
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.backtest.slippage import FixedTickSlippage
+from tickforge.backtest.types import OrderSide, OrderType
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

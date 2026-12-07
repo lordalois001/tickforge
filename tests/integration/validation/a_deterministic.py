@@ -20,11 +20,11 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Bar, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Bar, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 SYMBOL = "NQ_100"
 START = datetime(2024, 2, 1, tzinfo=UTC)

@@ -1,4 +1,4 @@
-"""Tests for `tradeview.gui.fonts`.
+"""Tests for `tickforge.gui.fonts`.
 
 Three cases:
 
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui import fonts as fonts_mod
+from tickforge.gui import fonts as fonts_mod
 
 
 @pytest.fixture

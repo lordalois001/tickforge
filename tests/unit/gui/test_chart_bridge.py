@@ -22,9 +22,9 @@ import polars as pl
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from tradeview.backtest.types import Fill, OrderSide, Trade
-from tradeview.data.types import BAR_SCHEMA, Bar, Timeframe
-from tradeview.gui.chart_bridge import ChartBridge
+from tickforge.backtest.types import Fill, OrderSide, Trade
+from tickforge.data.types import BAR_SCHEMA, Bar, Timeframe
+from tickforge.gui.chart_bridge import ChartBridge
 
 
 def _t(s: int = 0) -> datetime:

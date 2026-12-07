@@ -11,12 +11,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.data.types import Bar, Timeframe
-from tradeview.exceptions import StrategyContractError
-from tradeview.optimization.params import FloatParam, IntParam
-from tradeview.strategy import base as strategy_base_module
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.data.types import Bar, Timeframe
+from tickforge.exceptions import StrategyContractError
+from tickforge.optimization.params import FloatParam, IntParam
+from tickforge.strategy import base as strategy_base_module
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 # ─── happy path ─────────────────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-"""Tests for `tradeview.backtest.metrics`.
+"""Tests for `tickforge.backtest.metrics`.
 
 Every metric is tested against a hand-calculated reference value. The
 fixtures are simple by design — flat equity, monotonic line, sawtooth,
@@ -14,7 +14,7 @@ from math import isclose, sqrt
 import polars as pl
 import pytest
 
-from tradeview.backtest.metrics import (
+from tickforge.backtest.metrics import (
     DrawdownStats,
     avg_loss,
     avg_win,
@@ -27,7 +27,7 @@ from tradeview.backtest.metrics import (
     sortino,
     win_rate,
 )
-from tradeview.backtest.types import Fill, OrderSide, Trade
+from tickforge.backtest.types import Fill, OrderSide, Trade
 
 
 def _t(s: int = 0) -> datetime:

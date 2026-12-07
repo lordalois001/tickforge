@@ -7,14 +7,14 @@ from datetime import UTC, datetime, timedelta
 import polars as pl
 import pytest
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.backtest.matching import match_orders, stop_triggers
-from tradeview.backtest.metrics import daily_equity, profit_factor, win_rate
-from tradeview.backtest.slippage import FixedTickSlippage
-from tradeview.backtest.types import Fill, OrderSide, OrderStatus, OrderType
-from tradeview.data.types import Bar, Timeframe
-from tradeview.optimization.trial import compute_cache_key
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.backtest.matching import match_orders, stop_triggers
+from tickforge.backtest.metrics import daily_equity, profit_factor, win_rate
+from tickforge.backtest.slippage import FixedTickSlippage
+from tickforge.backtest.types import Fill, OrderSide, OrderStatus, OrderType
+from tickforge.data.types import Bar, Timeframe
+from tickforge.optimization.trial import compute_cache_key
 
 T0 = datetime(2024, 1, 2, tzinfo=UTC)
 

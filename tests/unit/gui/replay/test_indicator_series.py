@@ -6,16 +6,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.data.aggregation.bar_builder import BarBuilder
-from tradeview.data.types import AssetClass, Bar, SymbolInfo, Timeframe
-from tradeview.gui.replay.indicator_series import (
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.data.aggregation.bar_builder import BarBuilder
+from tickforge.data.types import AssetClass, Bar, SymbolInfo, Timeframe
+from tickforge.gui.replay.indicator_series import (
     IndicatorSeriesBundle,
     compute_indicator_series,
 )
-from tradeview.indicators.base import IndicatorCache
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.indicators.base import IndicatorCache
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 
 def _t(s: int = 0) -> datetime:

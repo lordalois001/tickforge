@@ -16,12 +16,12 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from tradeview.backtest.engine import BacktestEngine
-from tradeview.backtest.types import OrderSide, OrderType
-from tradeview.data.storage.repository import BarRepository
-from tradeview.data.types import Bar, Timeframe
-from tradeview.strategy.base import Strategy
-from tradeview.strategy.context import StrategyContext
+from tickforge.backtest.engine import BacktestEngine
+from tickforge.backtest.types import OrderSide, OrderType
+from tickforge.data.storage.repository import BarRepository
+from tickforge.data.types import Bar, Timeframe
+from tickforge.strategy.base import Strategy
+from tickforge.strategy.context import StrategyContext
 
 SYMBOL = "NQ_100"
 START = datetime(2024, 2, 1, tzinfo=UTC)

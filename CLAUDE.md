@@ -4,7 +4,7 @@ Diese Datei wird von Claude Code automatisch gelesen. Sie definiert die Spielreg
 
 ## Projekt-Übersicht
 
-**TradeView** ist ein Python-basierter TradingView-Clone mit:
+**TickForge** ist eine Python-basierte Backtesting-Plattform mit:
 - Desktop-GUI (PySide6 + pyqtgraph)
 - Backtest-Engine mit sekundengenauer Simulation
 - Live-Trading über ProjectX/TopstepX-API
@@ -94,7 +94,7 @@ Dukascopy hat **keine Aggressor-Side** → `buy_volume`/`sell_volume` bleiben in
 - **Property-Based Tests via `hypothesis`** sind Pflicht für alles was OHLC oder Volume rechnet (TickAggregator, BarBuilder, Indikatoren). Mathematische Eigenschaften müssen bombenfest sein.
 - **Snapshot-Tests** für Backtest-Ergebnisse: bekannter Datensatz + bekannte Strategie → identisches Resultat. Off-by-one wird sonst nicht entdeckt.
 - **Integration-Tests** laufen gegen echte TimescaleDB (Docker-Compose ist eingerichtet). Skippen automatisch wenn die DB nicht erreichbar ist.
-- **Unit-Tests** spiegeln die Source-Struktur: `src/tradeview/foo/bar.py` → `tests/unit/foo/test_bar.py`.
+- **Unit-Tests** spiegeln die Source-Struktur: `src/tickforge/foo/bar.py` → `tests/unit/foo/test_bar.py`.
 
 ### CLI-Konventionen
 
@@ -142,7 +142,7 @@ für jeden 1s-Bar:
 
 ### Sekunden-Granularität als Pflicht
 
-TradeView's gesamte Backtest-, Live- und ML-Architektur basiert auf 1s-Atomen. Höhere Timeframes (M1/M5/M15) sind Aggregationen, nicht Atome.
+TickForge's gesamte Backtest-, Live- und ML-Architektur basiert auf 1s-Atomen. Höhere Timeframes (M1/M5/M15) sind Aggregationen, nicht Atome.
 
 Die 1-Sekunden-Bar (`Timeframe.S1`) ist die einzige persistierte Bar-Granularität in `bars_1s` und das Atom für jede Strategy-Iteration. Höhere Timeframes existieren ausschließlich als On-the-fly-Aggregation aus 1s-Bars — niemals als separat-persistierte Tabellen, niemals als Datenquelle in `BarRepository.get_bars` für sich genommen.
 
@@ -212,16 +212,16 @@ GitHub Actions CI ist auf dem Free-Tier-Limit. Solange wir nicht zahlen, schläg
 
 - `snake_case.py` für Module, `PascalCase` für Klassen.
 - Ein Konzept pro Modul. Lieber 5 kleine Dateien als eine `utils.py` mit 800 Zeilen.
-- Tests parallel zu Source: `src/tradeview/foo/bar.py` → `tests/unit/foo/test_bar.py`.
+- Tests parallel zu Source: `src/tickforge/foo/bar.py` → `tests/unit/foo/test_bar.py`.
 
 ### Imports
 
-- Absolute Imports: `from tradeview.data.sources import DataSource`.
+- Absolute Imports: `from tickforge.data.sources import DataSource`.
 - Keine zirkulären Imports (mypy fängt's, aber bitte vermeiden).
 
 ### Fehlerbehandlung
 
-- Eigene Exceptions in `tradeview.exceptions`. Keine generischen `Exception`-Raises.
+- Eigene Exceptions in `tickforge.exceptions`. Keine generischen `Exception`-Raises.
 - An Schichtgrenzen Fehler übersetzen (DB-Fehler nicht in GUI durchreichen).
 
 ## Git-Workflow
@@ -301,7 +301,7 @@ Beispiele:
 5. **Bei Strategy-Code immer den Strategy-Guide befolgen**: `docs/strategy-guide.md`. Strategien deklarieren Parameter als Class-Attribute, kennen kein I/O außerhalb des Context, und sind in Backtest/Live-Modus identisch.
 6. **Bei ML-Code immer das ML-Subsystem-Design befolgen**: `docs/ml-subsystem.md`. FeaturePipeline mit `transform_batch` + `transform_online`, Equivalence-Test ist Pflicht. Niemals random Cross-Validation auf Zeitreihen.
 7. **Bei neuen Strategien/Detektoren**: jede gehört in EIN eigenes File im jeweiligen Ordner (`strategies/` oder `detectors/`), niemals in den Core. Siehe `docs/plugin-system.md`. Templates verwenden (`_template.py`).
-8. **Bei GUI-Code immer das Design-System befolgen**: `docs/design-system.md`. Niemals hex-Codes direkt — Theme-Tokens via `tradeview.gui.theme` importieren. Schwarz mit hellblauen Akzenten ist die Identität.
+8. **Bei GUI-Code immer das Design-System befolgen**: `docs/design-system.md`. Niemals hex-Codes direkt — Theme-Tokens via `tickforge.gui.theme` importieren. Schwarz mit hellblauen Akzenten ist die Identität.
 9. **Plane vor dem Coden:** bei größeren Tasks erst einen kurzen Plan vorschlagen, dann erst implementieren.
 10. **Schreibe Tests zuerst** bei Backtest-, Aggregator- und ML-Pipeline-Code. Das ist nicht-verhandelbar — subtile Fehler hier sind katastrophal.
 11. **Frag nach** bevor du Architektur-Entscheidungen änderst, die in dieser Datei stehen.

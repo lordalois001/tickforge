@@ -5,9 +5,9 @@ from __future__ import annotations
 from math import isclose
 
 from tests.unit.indicators.conftest import make_bars
-from tradeview.data.types import Timeframe
-from tradeview.indicators.base import assert_batch_equals_incremental
-from tradeview.indicators.volume import OBV, VWAP
+from tickforge.data.types import Timeframe
+from tickforge.indicators.base import assert_batch_equals_incremental
+from tickforge.indicators.volume import OBV, VWAP
 
 # ─── VWAP ──────────────────────────────────────────────────────────────────
 

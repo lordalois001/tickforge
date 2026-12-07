@@ -20,10 +20,10 @@ import asyncpg
 import psycopg
 import pytest
 
-from tradeview.config import get_settings
-from tradeview.data.storage.optimizer_repository import OptimizerRepository
-from tradeview.exceptions import SymbolNotFoundError
-from tradeview.optimization.trial import Trial
+from tickforge.config import get_settings
+from tickforge.data.storage.optimizer_repository import OptimizerRepository
+from tickforge.exceptions import SymbolNotFoundError
+from tickforge.optimization.trial import Trial
 
 pytestmark = pytest.mark.integration
 

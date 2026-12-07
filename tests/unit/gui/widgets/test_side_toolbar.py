@@ -12,8 +12,8 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui.widgets import side_toolbar as side_toolbar_mod
-from tradeview.gui.widgets.side_toolbar import SideToolbar
+from tickforge.gui.widgets import side_toolbar as side_toolbar_mod
+from tickforge.gui.widgets.side_toolbar import SideToolbar
 
 
 def test_toolbar_carries_expected_entries(qapp: QApplication) -> None:

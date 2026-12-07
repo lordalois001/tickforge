@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
-from tradeview.strategy.regime import RegimeDetector
+from tickforge.strategy.regime import RegimeDetector
 
 if TYPE_CHECKING:
-    from tradeview.strategy.context import StrategyContext
+    from tickforge.strategy.context import StrategyContext
 
 
 class _Regime(Enum):

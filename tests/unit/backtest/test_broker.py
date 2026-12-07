@@ -1,4 +1,4 @@
-"""Tests for `tradeview.backtest.broker.SimulatedBroker`.
+"""Tests for `tickforge.backtest.broker.SimulatedBroker`.
 
 Two property tests guard the most critical invariants:
 
@@ -20,9 +20,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.backtest.types import (
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.backtest.types import (
     Fill,
     OrderSide,
     OrderStatus,

@@ -1,4 +1,4 @@
-"""Tests for the locale-fix half of `tradeview.gui.app.bootstrap`.
+"""Tests for the locale-fix half of `tickforge.gui.app.bootstrap`.
 
 The bug being guarded: on a German-locale system (or any locale where
 ``,`` is the decimal separator and ``.`` is the thousands separator),
@@ -25,7 +25,7 @@ pytest.importorskip("PySide6", reason="PySide6 not installed in this environment
 from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QApplication
 
-from tradeview.gui.app import bootstrap
+from tickforge.gui.app import bootstrap
 
 
 def test_bootstrap_forces_c_locale(qapp: QApplication) -> None:

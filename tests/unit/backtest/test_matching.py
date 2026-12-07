@@ -1,4 +1,4 @@
-"""Tests for `tradeview.backtest.matching`.
+"""Tests for `tickforge.backtest.matching`.
 
 This is the most safety-critical module in the engine. Every fill-decision
 table in `docs/backtest-semantics.md` is mirrored here, plus a hypothesis
@@ -14,10 +14,10 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tradeview.backtest.matching import match_orders
-from tradeview.backtest.slippage import FixedTickSlippage
-from tradeview.backtest.types import Order, OrderSide, OrderStatus, OrderType
-from tradeview.data.types import Bar, Timeframe
+from tickforge.backtest.matching import match_orders
+from tickforge.backtest.slippage import FixedTickSlippage
+from tickforge.backtest.types import Order, OrderSide, OrderStatus, OrderType
+from tickforge.data.types import Bar, Timeframe
 
 # ─── helpers ────────────────────────────────────────────────────────────────
 

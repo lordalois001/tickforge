@@ -6,7 +6,7 @@ are all *expensive* bugs — they make a losing strategy look profitable in test
 and the gap appears in live.
 
 This document is the **single source of truth** for the engine's contract. Every
-non-trivial change to `tradeview.backtest` must keep the rules below intact, and
+non-trivial change to `tickforge.backtest` must keep the rules below intact, and
 every behaviour-changing PR must update this file in lock-step.
 
 ## Event-loop ordering

@@ -7,9 +7,9 @@ from math import isclose
 import pytest
 
 from tests.unit.indicators.conftest import make_bars
-from tradeview.data.types import Timeframe
-from tradeview.indicators.base import assert_batch_equals_incremental
-from tradeview.indicators.volatility import ATR, BollingerBands
+from tickforge.data.types import Timeframe
+from tickforge.indicators.base import assert_batch_equals_incremental
+from tickforge.indicators.volatility import ATR, BollingerBands
 
 # ─── Bollinger Bands ───────────────────────────────────────────────────────
 

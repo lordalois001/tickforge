@@ -18,9 +18,9 @@ import psycopg
 import pytest
 from sqlalchemy.engine import Engine
 
-from tradeview.data.ingestion import IngestionPipeline
-from tradeview.data.sources.dukascopy import DukascopyParquetSource
-from tradeview.exceptions import SymbolNotFoundError
+from tickforge.data.ingestion import IngestionPipeline
+from tickforge.data.sources.dukascopy import DukascopyParquetSource
+from tickforge.exceptions import SymbolNotFoundError
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -231,5 +231,5 @@ async def test_symbol_not_found_error_has_actionable_message(
             datetime(2024, 6, 2, tzinfo=UTC),
         )
     msg = str(exc_info.value)
-    assert "tradeview symbols add NQ_100" in msg
+    assert "tickforge symbols add NQ_100" in msg
     assert "# requested by source: dukascopy" in msg

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Lokales Setup-Skript für TradeView
+# Lokales Setup-Skript für TickForge
 set -euo pipefail
 
-echo "🚀 TradeView Setup"
+echo "🚀 TickForge Setup"
 echo "=================="
 
 # uv prüfen
@@ -48,4 +48,4 @@ echo "Nächste Schritte:"
 echo "  1. .env mit API-Keys befüllen"
 echo "  2. uv run alembic upgrade head    (sobald Phase 1a fertig ist)"
 echo "  3. uv run pytest                  (Tests)"
-echo "  4. uv run tradeview               (App starten, sobald Phase 4 fertig)"
+echo "  4. uv run tickforge               (App starten, sobald Phase 4 fertig)"

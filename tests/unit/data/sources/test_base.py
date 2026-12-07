@@ -1,4 +1,4 @@
-"""Tests for `tradeview.data.sources.base.DataSource` Protocol."""
+"""Tests for `tickforge.data.sources.base.DataSource` Protocol."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 import polars as pl
 import pytest
 
-from tradeview.data.sources.base import DataSource
-from tradeview.data.types import TICK_SCHEMA, Tick
+from tickforge.data.sources.base import DataSource
+from tickforge.data.types import TICK_SCHEMA, Tick
 
 
 class _FakeSource:

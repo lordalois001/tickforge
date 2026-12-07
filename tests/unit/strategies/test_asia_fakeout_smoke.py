@@ -13,11 +13,11 @@ from pathlib import Path
 
 from strategies.asia_fakeout import AsiaFakeout
 
-from tradeview.backtest.broker import SimulatedBroker
-from tradeview.backtest.commission import PerContract
-from tradeview.data.types import Bar, Timeframe
-from tradeview.discovery.registry import Registry
-from tradeview.strategy.context import BacktestContext
+from tickforge.backtest.broker import SimulatedBroker
+from tickforge.backtest.commission import PerContract
+from tickforge.data.types import Bar, Timeframe
+from tickforge.discovery.registry import Registry
+from tickforge.strategy.context import BacktestContext
 
 
 def _ctx() -> BacktestContext:
@@ -104,10 +104,6 @@ def test_discovery_finds_the_strategy() -> None:
 
 def test_candle_belongs_to_the_session_of_its_open_time() -> None:
     """The 05:55 candle closes at 06:00 but still belongs to the Asia box."""
-    from datetime import UTC, datetime
-
-    from tradeview.data.types import Bar, Timeframe
-
     strategy = AsiaFakeout()
     strategy.on_start(None)  # type: ignore[arg-type]
     bar = Bar(

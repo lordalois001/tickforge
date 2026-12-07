@@ -72,7 +72,7 @@ Aktualisiere sie wenn Phasen abgeschlossen werden.
 ## Phase 4 — GUI Grundgerüst ⬜
 
 ### Theme & Design System
-- [ ] Theme-Module komplett (`tradeview.gui.theme` — schon angelegt)
+- [ ] Theme-Module komplett (`tickforge.gui.theme` — schon angelegt)
 - [ ] Inter & JetBrains Mono Fonts gebundled (`assets/fonts/`)
 - [ ] Global QSS angewandt auf App-Start
 - [ ] pyqtgraph-Theme angewandt
@@ -82,7 +82,7 @@ Aktualisiere sie wenn Phasen abgeschlossen werden.
 - [ ] `Registry` für Strategy-/Detector-Discovery aus Verzeichnissen
 - [ ] Hot-Reload via `watchdog` im Dev-Mode
 - [ ] Error-Handling für defekte Files (in GUI angezeigt)
-- [ ] User-Verzeichnis konfigurierbar (`~/.tradeview/` Default)
+- [ ] User-Verzeichnis konfigurierbar (`~/.tickforge/` Default)
 
 ### Hauptfenster
 - [ ] PySide6-MainWindow mit QtAsyncio
@@ -196,7 +196,7 @@ Trade in der Trade-Liste anklickbar → Chart spielt den Trade als Zeitraffer-An
 
 ## Phase 5e — Regime Detection & Multi-Strategy Configurations ⬜
 
-### Regime Detectors (`tradeview.strategy.regime`)
+### Regime Detectors (`tickforge.strategy.regime`)
 - [ ] `RegimeDetector` Base-Class mit `classify()` Methode
 - [ ] `AdxRegimeDetector` (Trend Up/Down/Range)
 - [ ] `VolatilityRegimeDetector` (ATR-Quantile: low/mid/high vol)
@@ -271,8 +271,8 @@ Trade in der Trade-Liste anklickbar → Chart spielt den Trade als Zeitraffer-An
 - [ ] Beispiel-Feature-Pipelines (TrendFeatures, MicrostructureFeatures, VolatilityFeatures)
 
 ### CLI
-- [ ] `tradeview train` — Modell trainieren via CLI
-- [ ] `tradeview models list/show/delete`
+- [ ] `tickforge train` — Modell trainieren via CLI
+- [ ] `tickforge models list/show/delete`
 
 ## Phase 5g — ML GUI Integration ⬜
 
