@@ -105,5 +105,31 @@ def test_set_progress_clamps(qapp: object) -> None:
     assert tab._progress.value() == 100  # type: ignore[attr-defined]
 
 
+def test_set_progress_detail_formats_bars_and_eta(qapp: object) -> None:
+    """`set_progress_detail` renders "Bar X/Y (Z%) — ETA Z min" in the
+    status label so the user can see live progress + ETA during a
+    backtest. Negative ETA → "ETA --" (not enough samples yet)."""
+    tab = StrategyTesterTab()
+    tab.set_progress_detail(1_500, 10_000, eta_seconds=42.0)
+    text = tab._status_label.text()  # type: ignore[attr-defined]
+    assert "1,500" in text
+    assert "10,000" in text
+    assert "15%" in text
+    assert "ETA 42s" in text
+
+    # > 60s → minute formatting.
+    tab.set_progress_detail(1_500, 10_000, eta_seconds=125.0)
+    assert "ETA 2m" in tab._status_label.text()  # type: ignore[attr-defined]
+
+    # Pre-sample sentinel → "ETA --".
+    tab.set_progress_detail(0, 10_000, eta_seconds=-1.0)
+    assert "ETA --" in tab._status_label.text()  # type: ignore[attr-defined]
+
+    # Defensive: zero total → no-op (no crash, no text change).
+    tab._status_label.setText("untouched")  # type: ignore[attr-defined]
+    tab.set_progress_detail(0, 0, eta_seconds=0.0)
+    assert tab._status_label.text() == "untouched"  # type: ignore[attr-defined]
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

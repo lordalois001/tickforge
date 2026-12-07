@@ -583,6 +583,7 @@ Strukturelle UI-Anpassung vor Phase 5. Kein neues Feature — die GUI wird visue
 
 | Datum | Phase | Was passiert |
 |---|---|---|
+| 2026-12-07 | #39-übernahme | GUI-Teile aus PR #39 portiert (Optimizer-Validierung/Defaults, Sortierung + CSV, Backtest-ETA, Trade-Replay-Zoom). Engine-Perf und resume.md bewusst nicht. Tabellen-Sortierung nach Wert statt Text gefixt. **Offen:** Chart-Replay nicht visuell geprüft; Ergebnis-Tabelle bei 12 Parametern sehr niedrig. |
 | 2026-12-07 | dependabot | 85 Warnungen: betroffene Pakete in `uv.lock` auf gepatchte Versionen gehoben (nur Lockfile). 945 + 9 langsame Tests grün. |
 | 2026-12-07 | perf-job-hänger | Perf-CI blieb im ersten Pool-Test hängen (Linux `fork` bei multi-threaded Parent). Optimizer-Pool nutzt jetzt immer `spawn`; Perf-Job hat `timeout-minutes: 15`. Nachweis ist der Perf-Job des PR. |
 | 2026-12-07 | public + härtung | Repo ist öffentlich. Ruleset `main schützen` (PR-Pflicht, Lint + Tests als Pflicht-Checks, kein Force-Push/Löschen), Fork-Workflows nur nach Freigabe, Secret-Scanning + Push-Protection an. SL/TP schrumpfen bei Teilschließung (Engine 1.2.0). Direkte Pushes auf `main` sind jetzt technisch gesperrt. |

@@ -235,6 +235,31 @@ class ChartBridge(QObject):
         markers.sort(key=lambda m: m["time"])
         self.chartCommand.emit("set_markers", json.dumps({"markers": markers}))
 
+    def push_replay_candles(self, bars: list[Bar]) -> None:
+        """Push the closed higher-TF bars + the forming bar (last
+        element) as a single setData payload to the chart. JS replaces
+        the candle/volume series wholesale so update()'s
+        "cannot-update-older-time" error doesn't fire mid-replay.
+
+        The chart's pre-replay data is saved by JS in
+        ``enter_trade_replay_mode`` and restored in
+        ``exit_trade_replay_mode``.
+        """
+        payload = {
+            "bars": [
+                {
+                    "time": int(b.time.timestamp()),
+                    "open": b.open,
+                    "high": b.high,
+                    "low": b.low,
+                    "close": b.close,
+                    "volume": b.volume,
+                }
+                for b in bars
+            ]
+        }
+        self.chartCommand.emit("replay_candles", json.dumps(payload))
+
     def push_forming_bar(self, bar: Bar) -> None:
         """Real-time forming-bar update (Trade-Replay live animation)."""
         payload = {
@@ -261,6 +286,15 @@ class ChartBridge(QObject):
 
     def push_exit_trade_replay_mode(self) -> None:
         self.chartCommand.emit("exit_trade_replay_mode", json.dumps({}))
+
+    def push_set_replay_view_range(self, t_min: int, t_max: int) -> None:
+        """Pin the chart's visible X range to the trade window so the
+        forming bar + SL/TP lines are actually on screen. Without this
+        a 1-month chart leaves the trade visible as a single pixel.
+        Times are unix seconds (lightweight-charts' UTC business-day
+        time format)."""
+        payload = {"t_min": t_min, "t_max": t_max}
+        self.chartCommand.emit("set_replay_view_range", json.dumps(payload))
 
 
 # ─── helpers ────────────────────────────────────────────────────────
