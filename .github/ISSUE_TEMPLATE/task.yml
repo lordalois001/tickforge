@@ -1,5 +1,5 @@
 name: Task
-description: Eine konkrete Arbeitseinheit (Feature, Refactor, etc.)
+description: A concrete unit of work (feature, refactor, etc.)
 title: "[Phase X] "
 labels: ["task"]
 body:
@@ -9,10 +9,10 @@ body:
       label: Phase
       options:
         - Phase 0 — Setup
-        - Phase 1 — Daten-Fundament
+        - Phase 1 — Data foundation
         - Phase 2 — Backtest-Engine
         - Phase 3 — Strategy-API
-        - Phase 4 — GUI Grundgerüst
+        - Phase 4 — GUI skeleton
         - Phase 5 — Backtest-Replay
         - Phase 5b — Parameter-Optimizer
         - Phase 5c — Walk-Forward & Monte Carlo
@@ -21,24 +21,24 @@ body:
         - Phase 5f — ML GUI Integration
         - Phase 6 — ProjectX-Integration
         - Phase 7 — Live-Trading-UI
-        - Phase 8 — Drawings & Indikator-UI
-        - Übergreifend
+        - Phase 8 — Drawings & Indicator UI
+        - Cross-cutting
     validations:
       required: true
 
   - type: textarea
     id: description
     attributes:
-      label: Beschreibung
-      description: Was soll gemacht werden?
+      label: Description
+      description: What needs to be done?
     validations:
       required: true
 
   - type: textarea
     id: acceptance
     attributes:
-      label: Akzeptanzkriterien
-      description: Wann ist der Task fertig?
+      label: Acceptance criteria
+      description: When is the task done?
       value: |
         - [ ]
         - [ ]
@@ -48,5 +48,5 @@ body:
   - type: textarea
     id: notes
     attributes:
-      label: Hinweise
-      description: Architektur-Hinweise, betroffene Module, etc.
+      label: Notes
+      description: Architecture notes, affected modules, etc.

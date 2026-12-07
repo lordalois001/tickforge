@@ -1,34 +1,32 @@
 # Strategies
 
-Dieser Ordner enthält Strategien als einzelne Python-Files. Jede Datei kann
-eine oder mehrere `Strategy`-Subklassen enthalten — die GUI scannt diesen
-Ordner beim Start (und im Dev-Mode auch bei Datei-Änderungen) und macht alle
-gefundenen Klassen im Strategy-Dropdown auswählbar.
+This folder contains strategies as single Python files. Each file can hold one or
+more `Strategy` subclasses. The GUI scans this folder on startup (in dev mode also
+on file changes) and makes every class it finds selectable in the strategy dropdown.
 
-## Neue Strategie anlegen
+## Creating a new strategy
 
-1. `_template.py` kopieren und umbenennen (z.B. `my_strategy.py`)
-2. Klassen-Namen und Metadaten anpassen
-3. Parameter deklarieren (`IntParam`, `FloatParam`, `CategoricalParam`)
-4. Logik in `on_bar` / `on_tick` schreiben
-5. GUI öffnen → die Strategie steht im Dropdown
+1. Copy `_template.py` and rename it (e.g. `my_strategy.py`)
+2. Adjust class name and metadata
+3. Declare parameters (`IntParam`, `FloatParam`, `CategoricalParam`)
+4. Write the logic in `on_bar` / `on_tick`
+5. Open the GUI → the strategy is in the dropdown
 
-Konvention: ein File pro Strategie, Filename = snake_case der Klasse.
+Convention: one file per strategy, filename = snake_case of the class.
 
-## Files die ignoriert werden
+## Ignored files
 
-- Files die mit `_` beginnen (`_template.py`, `_helpers.py`, ...)
-- Files in Unterverzeichnissen (Discovery ist nicht rekursiv)
-- Files mit Import-Fehlern werden in der GUI gemeldet, aber andere
-  Files laden normal weiter
+- Files starting with `_` (`_template.py`, `_helpers.py`, ...)
+- Files in subdirectories (discovery is not recursive)
+- Files with import errors are reported in the GUI, the other files still load
 
-## Privatere Strategien
+## Private strategies
 
-Wenn du Strategien hast die nicht im Repo landen sollen:
-- User-Verzeichnis verwenden: `~/.tickforge/strategies/`
-- Wird parallel zu diesem Ordner gescannt
-- Konfigurierbar via Settings oder `TICKFORGE_USER_DIR` Env-Variable
+If you have strategies that should not end up in the repo:
+- Use the user directory: `~/.tickforge/strategies/`
+- It is scanned alongside this folder
+- Configurable via settings or the `TICKFORGE_USER_DIR` env variable
 
-## Doku
+## Docs
 
-Vollständige Anleitung in [`docs/strategy-guide.md`](../docs/strategy-guide.md).
+Full guide in [`docs/strategy-guide.md`](../docs/strategy-guide.md).

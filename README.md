@@ -1,113 +1,113 @@
 # TickForge
 
-Eine Python-Plattform für Backtests mit 1-Sekunden-genauem Replay und Parameter-Optimizer.
+A Python platform for backtests with 1-second accurate replay and a parameter optimizer.
 
 ## Features
 
-- Desktop-GUI (PySide6 + pyqtgraph), Dark Theme mit hellblauen Akzenten
-- Datenquellen: CSV und Dukascopy-Parquet
-- TimescaleDB für 1s-OHLC + Volumen (Total, Tick-Count, Buy/Sell-Split, VWAP) mit Continuous Aggregates für 1m/5m/15m
-- Backtest-Engine mit sekundengenauer Order-Simulation, Slippage und Kommission
-- Replay-Modus: jeder Backtest-Trade nachvollziehbar
-- Parameter-Optimizer (Grid / Random / Bayesian via Optuna), parallelisiert
-- Plugin-System: Strategien als einzelne Python-Files in `strategies/`, die GUI lädt sie automatisch
+- Desktop GUI (PySide6 + pyqtgraph), dark theme with light blue accents
+- Data sources: CSV and Dukascopy Parquet
+- TimescaleDB for 1s OHLC + volume (total, tick count, buy/sell split, VWAP) with continuous aggregates for 1m/5m/15m
+- Backtest engine with second-accurate order simulation, slippage and commission
+- Replay mode: every backtest trade can be traced
+- Parameter optimizer (grid / random / Bayesian via Optuna), parallelised
+- Plugin system: strategies as single Python files in `strategies/`, loaded by the GUI automatically
 
-## Geplant (noch nicht implementiert)
+## Planned (not implemented yet)
 
-- Walk-Forward Analyse und Monte Carlo
-- Regime Detection (bisher nur die Basisklasse) und Multi-Strategy Configurations (bisher nur JSON-Vorlagen)
-- ML-Subsystem
-- Live-Trading (ProjectX/TopstepX) und MetaTrader-5-Daten
+- Walk-forward analysis and Monte Carlo
+- Regime detection (only the base class so far) and multi-strategy configurations (only JSON templates so far)
+- ML subsystem
+- Live trading (ProjectX/TopstepX) and MetaTrader 5 data
 
-## Strategien & Detektoren schreiben
+## Writing strategies & detectors
 
-Strategien gehören in `strategies/`, Detektoren in `detectors/`. Jeweils ein File pro Klasse.
-Die GUI lädt automatisch alle gefundenen Klassen in Dropdown-Menüs.
+Strategies go in `strategies/`, detectors in `detectors/`. One file per class.
+The GUI loads every class it finds into the dropdown menus.
 
-- **Wie ich mit Claude Code arbeite:** [`docs/workflow.md`](./docs/workflow.md)
-- Anleitung für Strategien: [`docs/strategy-guide.md`](./docs/strategy-guide.md)
-- Plugin-System: [`docs/plugin-system.md`](./docs/plugin-system.md)
-- Multi-Strategy Configurations: [`docs/configurations.md`](./docs/configurations.md)
-- ML-Subsystem: [`docs/ml-subsystem.md`](./docs/ml-subsystem.md)
-- GUI Design-System: [`docs/design-system.md`](./docs/design-system.md)
+- **How I work with Claude Code:** [`docs/workflow.md`](./docs/workflow.md)
+- Strategy guide: [`docs/strategy-guide.md`](./docs/strategy-guide.md)
+- Plugin system: [`docs/plugin-system.md`](./docs/plugin-system.md)
+- Multi-strategy configurations: [`docs/configurations.md`](./docs/configurations.md)
+- ML subsystem: [`docs/ml-subsystem.md`](./docs/ml-subsystem.md)
+- GUI design system: [`docs/design-system.md`](./docs/design-system.md)
 
-## Tech-Stack
+## Tech stack
 
 - **GUI:** PySide6 + pyqtgraph
-- **Daten:** Polars, DuckDB, TimescaleDB
-- **Performance:** Numba für Indikator-Hot-Paths
+- **Data:** Polars, DuckDB, TimescaleDB
+- **Performance:** Numba for indicator hot paths
 - **Async:** asyncio + QtAsyncio
-- **DB:** TimescaleDB (Postgres-Extension) via Docker
+- **DB:** TimescaleDB (Postgres extension) via Docker
 
 ## Setup
 
-### Voraussetzungen
+### Requirements
 
 - Python 3.12+
 - Docker & Docker Compose
-- `uv` Package Manager ([install](https://docs.astral.sh/uv/getting-started/installation/))
-- `gh` CLI für GitHub-Workflows
+- `uv` package manager ([install](https://docs.astral.sh/uv/getting-started/installation/))
+- `gh` CLI for GitHub workflows
 
-### Erste Schritte
+### Getting started
 
 ```bash
-# Repo klonen
+# Clone the repo
 git clone https://github.com/lordalois001/tickforge.git
 cd tickforge
 
-# Python-Env + Dependencies
+# Python env + dependencies
 uv sync
 
-# Pre-commit Hooks
+# Pre-commit hooks
 uv run pre-commit install
 
-# Environment-Variablen
+# Environment variables
 cp .env.example .env
-# .env editieren und API-Keys eintragen
+# edit .env and add your API keys
 
-# TimescaleDB starten
+# Start TimescaleDB
 docker compose up -d
 
-# DB-Migrations
+# DB migrations
 uv run alembic upgrade head
 
-# Tests laufen lassen
+# Run the tests
 uv run pytest
 ```
 
-### App starten
+### Start the app
 
 ```bash
 uv run tickforge
 ```
 
-## Projektstruktur
+## Project structure
 
 ```
 src/tickforge/
-├── data/           # Daten-Layer: Sources, Storage, Aggregation
-├── backtest/       # Backtest-Engine + Replay
-├── strategy/       # Strategy-API + Regime Detection + Switcher
+├── data/           # Data layer: sources, storage, aggregation
+├── backtest/       # Backtest engine + replay
+├── strategy/       # Strategy API + regime detection + switcher
 ├── indicators/     # SMA, EMA, RSI, etc.
-├── optimization/   # Parameter-Optimizer (Grid/Random/Bayesian)
-├── analysis/       # Walk-Forward + Monte Carlo
-├── ml/             # ML-Subsystem: Models, Features, Training
-├── discovery/      # Plugin-Discovery für Strategien & Detektoren
-├── gui/            # PySide6-GUI
-│   └── theme/      # Design-System: Farben, Fonts, Stylesheets
-├── broker/         # Order-Routing (ProjectX live, simuliert im Backtest)
+├── optimization/   # Parameter optimizer (grid/random/Bayesian)
+├── analysis/       # Walk-forward + Monte Carlo
+├── ml/             # ML subsystem: models, features, training
+├── discovery/      # Plugin discovery for strategies & detectors
+├── gui/            # PySide6 GUI
+│   └── theme/      # Design system: colours, fonts, stylesheets
+├── broker/         # Order routing (ProjectX live, simulated in backtests)
 └── utils/          # Helpers
 
-strategies/         # User-Strategien (eigene Files, plugin-discovery)
-detectors/          # User-Regime-Detektoren (eigene Files)
-configurations/     # Multi-Strategy Configs als JSON (Templates + Built-ins)
-models/             # Trainierte ML-Modelle (gitignored)
+strategies/         # User strategies (own files, plugin discovery)
+detectors/          # User regime detectors (own files)
+configurations/     # Multi-strategy configs as JSON (templates + built-ins)
+models/             # Trained ML models (gitignored)
 ```
 
-## Entwicklung
+## Development
 
-Siehe [`CLAUDE.md`](./CLAUDE.md) für Architektur, Conventions und Workflow-Details.
+See [`CLAUDE.md`](./CLAUDE.md) for architecture, conventions and workflow details.
 
-## Lizenz
+## License
 
-[MIT](./LICENSE). Die mitgelieferte Datei `lightweight-charts.standalone.production.js` stammt von TradingView und steht unter [Apache 2.0](./src/tickforge/gui/web/LICENSE-lightweight-charts.txt).
+[MIT](./LICENSE). The bundled file `lightweight-charts.standalone.production.js` is from TradingView and is licensed under [Apache 2.0](./src/tickforge/gui/web/LICENSE-lightweight-charts.txt).

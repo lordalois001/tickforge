@@ -1,23 +1,23 @@
-## Was
+## What
 
-<!-- Was wird in diesem PR geändert? -->
+<!-- What does this PR change? -->
 
-## Warum
+## Why
 
-<!-- Welches Problem wird gelöst? Welcher Issue/Phase? -->
+<!-- Which problem does it solve? Which issue/phase? -->
 
 Closes #
 
-## Wie testen
+## How to test
 
-<!-- Schritte zum manuellen Testen, falls relevant -->
+<!-- Steps for manual testing, if relevant -->
 
 ## Checklist
 
-- [ ] Code folgt den Conventions in `CLAUDE.md`
-- [ ] Tests hinzugefügt/aktualisiert
-- [ ] Type Hints vollständig
-- [ ] CI ist grün
-- [ ] Bei GUI-Änderungen: Screenshot beigefügt
-- [ ] Bei DB-Änderungen: Alembic-Migration erstellt
-- [ ] Bei Architektur-Änderungen: `CLAUDE.md` / `docs/` aktualisiert
+- [ ] Code follows the conventions in `CLAUDE.md`
+- [ ] Tests added/updated
+- [ ] Type hints complete
+- [ ] CI is green
+- [ ] GUI changes: screenshot attached
+- [ ] DB changes: Alembic migration created
+- [ ] Architecture changes: `CLAUDE.md` / `docs/` updated

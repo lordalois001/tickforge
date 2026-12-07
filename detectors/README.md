@@ -1,28 +1,28 @@
 # Regime Detectors
 
-Dieser Ordner enthält Regime-Detektoren als einzelne Python-Files. Jede Datei
-kann eine oder mehrere `RegimeDetector`-Subklassen enthalten.
+This folder contains regime detectors as single Python files. Each file can hold
+one or more `RegimeDetector` subclasses.
 
-Detektoren klassifizieren den aktuellen Markt-Zustand in diskrete Regimes
-(z.B. Trend Up / Trend Down / Range, oder Low-Vol / High-Vol). Strategien
-können sie auf zwei Arten nutzen:
+Detectors classify the current market state into discrete regimes
+(e.g. trend up / trend down / range, or low vol / high vol). Strategies can use
+them in two ways:
 
-1. **Als Class-Attribute der Strategie:**
+1. **As a class attribute of the strategy:**
    ```python
    class MyStrategy(Strategy):
        detector = MyDetector(threshold=0.5)
    ```
 
-2. **Mit dem StrategySwitcher** — der Detector entscheidet, welche von n
-   Sub-Strategien aktuell aktiv ist.
+2. **With the StrategySwitcher**: the detector decides which of n sub-strategies
+   is currently active.
 
-## Neuen Detector anlegen
+## Creating a new detector
 
-1. `_template.py` kopieren und umbenennen
-2. Eigene Regime-Enum definieren (du wählst die Labels)
-3. Parameter deklarieren
-4. `classify()` Methode implementieren
+1. Copy `_template.py` and rename it
+2. Define your own regime enum (you choose the labels)
+3. Declare parameters
+4. Implement the `classify()` method
 
 ## Discovery
 
-Funktioniert analog zu Strategien — siehe [`docs/plugin-system.md`](../docs/plugin-system.md).
+Works like it does for strategies, see [`docs/plugin-system.md`](../docs/plugin-system.md).
